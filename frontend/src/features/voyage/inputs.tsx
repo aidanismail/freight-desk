@@ -45,6 +45,13 @@ export function Voyage({
   const terms = Object.fromEntries(
     Object.entries(catalog.terms).map(([key, term]) => [key, term.label ?? key])
   );
+  const marketFuel = ["VLSFO", "LSMGO"]
+    .filter((grade) => caseData.sources[`fuel.${grade}.value`]?.status !== "manual_override")
+    .map((grade) => caseData.fuel[grade])
+    .find((fuel) => typeof fuel?.snapshot_status === "string");
+  const marketName = marketFuel?.market ?? (marketFuel?.provider ? "Singapore" : null);
+  const marketLink = typeof marketFuel?.source_reference === "string" &&
+    marketFuel.source_reference.startsWith("https://shipandbunker.com/prices/") ? marketFuel.source_reference : undefined;
   return (
     <>
       <section className="workspace-section">
@@ -143,17 +150,18 @@ export function Voyage({
           {field("fuel.LSMGO.value", "Harga LSMGO (USD/MT)")}
           {field("bunker_delay_days", "Waktu tambahan untuk bunkering (hari)")}
         </div>
-        {caseData.fuel.VLSFO.snapshot_status === "unavailable" ? (
+        {marketFuel?.snapshot_status === "unavailable" ? (
           <p className="mb-3 text-sm text-pilog-muted">
-            Harga Ship &amp; Bunker Singapore belum tersedia. Isi harga VLSFO dan LSMGO untuk menghitung freight.
+            Harga bunker {marketName ? `acuan ${marketName} ` : ""}belum tersedia. Isi harga yang kosong untuk menghitung freight.
           </p>
-        ) : typeof caseData.fuel.VLSFO.provider === "string" && (
+        ) : marketLink && marketFuel && (
           <p className="mb-3 text-sm text-pilog-muted">
-            <a className="underline" href="https://shipandbunker.com/prices/apac/sea/sg-sin-singapore" target="_blank" rel="noreferrer">
-              Ship &amp; Bunker Singapore
+            <a className="underline" href={marketLink} target="_blank" rel="noreferrer">
+              Ship &amp; Bunker {String(marketName)}
             </a>
-            {" · Observasi "}{String(caseData.fuel.VLSFO.source_observed_on)}
-            {caseData.fuel.VLSFO.snapshot_status === "cached" && " · Data tersimpan, pembaruan belum berhasil"}
+            {marketFuel.basis === "discharge" ? " · Acuan pasar bongkar" : " · Acuan pasar muat"}
+            {" · Observasi "}{String(marketFuel.source_observed_on)}
+            {marketFuel.snapshot_status === "cached" && " · Data tersimpan, pembaruan belum berhasil"}
             {" · Gunakan quotation pelabuhan pengisian jika tersedia."}
           </p>
         )}

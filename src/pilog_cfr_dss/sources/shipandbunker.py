@@ -1,4 +1,4 @@
-"""Singapore VLSFO and LSMGO assessments from the public port price table."""
+"""VLSFO and LSMGO assessments from public port price tables."""
 from datetime import date, datetime, timezone
 from html.parser import HTMLParser
 import json
@@ -9,11 +9,52 @@ from zoneinfo import ZoneInfo
 
 import requests
 
-URL = "https://shipandbunker.com/prices/apac/sea/sg-sin-singapore"
+BASE_URL = "https://shipandbunker.com/prices"
+MARKETS = {
+    "Singapore": ("apac/sea/sg-sin-singapore", "Asia/Singapore"),
+    "Hong Kong": ("apac/ea/cn-hok-hong-kong", "Asia/Hong_Kong"),
+    "Houston": ("am/usgac/us-hou-houston", "America/Chicago"),
+    "LA / Long Beach": ("am/nampac/us-lax-la-long-beach", "America/Los_Angeles"),
+    "Santos": ("am/samatl/br-ssz-santos", "America/Sao_Paulo"),
+    "Antwerp": ("emea/nwe/be-anr-antwerp", "Europe/Brussels"),
+    "Rotterdam": ("emea/nwe/nl-rtm-rotterdam", "Europe/Amsterdam"),
+    "Gibraltar": ("emea/medabs/gi-gib-gibraltar", "Europe/Gibraltar"),
+    "Piraeus": ("emea/medabs/gr-pir-piraeus", "Europe/Athens"),
+    "Istanbul": ("emea/medabs/tr-ist-istanbul", "Europe/Istanbul"),
+    "Fujairah": ("emea/me/ae-fjr-fujairah", "Asia/Dubai"),
+}
+URL = f"{BASE_URL}/{MARKETS['Singapore'][0]}"
 PROVIDER = "Ship & Bunker"
 GRADES = ("VLSFO", "LSMGO")
 MAX_PAGE_BYTES = 2_000_000
-SINGAPORE = ZoneInfo("Asia/Singapore")
+COUNTRIES_BY_MARKET = {
+    "Singapore": {"Indonesia", "Singapore", "Malaysia", "Vietnam", "Thailand", "Philippines", "Brunei", "Australia", "Bangladesh"},
+    "Hong Kong": {"China", "Japan", "South Korea", "Korea, Republic of", "Taiwan"},
+    "Houston": {"Colombia", "Venezuela", "Trinidad and Tobago", "United States"},
+    "LA / Long Beach": {"Mexico", "Chile"},
+    "Santos": {"Brazil", "Argentina", "Uruguay"},
+    "Antwerp": {"Belgium"},
+    "Rotterdam": {"Germany", "Netherlands", "France", "United Kingdom", "Norway",
+                  "Finland", "Lithuania", "Poland"},
+    "Gibraltar": {"Morocco", "Portugal", "Algeria", "Nigeria"},
+    "Piraeus": {"Libya", "Egypt", "Italy"},
+    "Istanbul": {"Turkey", "Bulgaria", "Romania", "Georgia", "Russia", "Ukraine"},
+    "Fujairah": {"Oman", "Saudi Arabia", "Qatar", "India", "Jordan", "South Africa"},
+}
+MARKET_BY_COUNTRY = {country: market for market, countries in COUNTRIES_BY_MARKET.items()
+                     for country in countries}
+
+
+def market_url(market: str) -> str:
+    return f"{BASE_URL}/{MARKETS[market][0]}"
+
+
+def route_market(load: dict, discharge: dict) -> tuple[str | None, str]:
+    """Use a published hub for the loading market, or the discharge market if unlisted."""
+    for port, side in ((load, "load"), (discharge, "discharge")):
+        if market := MARKET_BY_COUNTRY.get(port["country"]):
+            return market, side
+    return None, "unavailable"
 
 
 class PriceTables(HTMLParser):
@@ -74,7 +115,7 @@ def observation_date(label: str, today: date) -> date:
     return observed
 
 
-def parse_prices(html: str, fetched_at: datetime) -> dict:
+def parse_prices(html: str, fetched_at: datetime, market: str = "Singapore") -> dict:
     parser = PriceTables()
     parser.feed(html)
     parser.close()
@@ -91,28 +132,29 @@ def parse_prices(html: str, fetched_at: datetime) -> dict:
             label = row[headers.index("DATE")]["rl-full"]
             if not label:
                 continue
-            observed = observation_date(label, fetched_at.astimezone(SINGAPORE).date())
+            observed = observation_date(label, fetched_at.astimezone(ZoneInfo(MARKETS[market][1])).date())
             candidates.append((observed, {grade: row[headers.index(grade)]["price-val"].strip()
                                          for grade in GRADES}))
     if not candidates:
-        raise ValueError("Tabel harga VLSFO dan LSMGO Singapore belum tersedia.")
+        raise ValueError(f"Tabel harga VLSFO dan LSMGO {market} belum tersedia.")
     observed, prices = max(candidates, key=lambda entry: entry[0])
     if any(day == observed and row != prices for day, row in candidates):
         raise ValueError("Terdapat lebih dari satu harga bunker untuk tanggal yang sama.")
     if not all(re.fullmatch(r"(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)\.[0-9]{2}", value)
                and any(digit in value for digit in "123456789") for value in prices.values()):
-        raise ValueError("Harga bunker Singapore terbaru tidak lengkap atau tidak valid.")
+        raise ValueError(f"Harga bunker {market} terbaru tidak lengkap atau tidak valid.")
     return {
         "provider": PROVIDER,
-        "url": URL,
+        "market": market,
+        "url": market_url(market),
         "fetched_at": fetched_at.isoformat(),
         "observed_on": observed.isoformat(),
         "prices": {grade: value.replace(",", "") for grade, value in prices.items()},
     }
 
 
-def fetch_prices() -> dict:
-    with requests.get(URL, headers={"User-Agent": "PILOG Freight Desk/1.0",
+def fetch_prices(market: str = "Singapore") -> dict:
+    with requests.get(market_url(market), headers={"User-Agent": "PILOG Freight Desk/1.0",
                                    "Accept": "text/html", "Cache-Control": "no-cache"},
                       timeout=(4, 8), stream=True) as response:
         response.raise_for_status()
@@ -123,7 +165,7 @@ def fetch_prices() -> dict:
             body.extend(chunk)
             if len(body) > MAX_PAGE_BYTES:
                 raise ValueError("Halaman Ship & Bunker melebihi batas ukuran.")
-    return parse_prices(body.decode("utf-8"), datetime.now(timezone.utc))
+    return parse_prices(body.decode("utf-8"), datetime.now(timezone.utc), market)
 
 
 def save_prices(path: Path, snapshot: dict) -> None:
@@ -136,17 +178,17 @@ def save_prices(path: Path, snapshot: dict) -> None:
         temporary.unlink(missing_ok=True)
 
 
-def read_prices(path: Path) -> dict | None:
+def read_prices(path: Path, market: str = "Singapore") -> dict | None:
     try:
         snapshot = json.loads(path.read_text(encoding="utf-8"))
         fetched = datetime.fromisoformat(snapshot["fetched_at"])
         observed = date.fromisoformat(snapshot["observed_on"])
-        if (snapshot["provider"] == PROVIDER and snapshot["url"] == URL and fetched.tzinfo
-                and observed <= fetched.astimezone(SINGAPORE).date()
+        if (snapshot["provider"] == PROVIDER and snapshot["url"] == market_url(market) and fetched.tzinfo
+                and observed <= fetched.astimezone(ZoneInfo(MARKETS[market][1])).date()
                 and set(snapshot["prices"]) == set(GRADES)
                 and all(re.fullmatch(r"[0-9]+\.[0-9]{2}", value)
                         and any(digit in value for digit in "123456789") for value in snapshot["prices"].values())):
-            return snapshot
+            return {**snapshot, "market": market}
     except (OSError, ValueError, KeyError, TypeError):
         pass
     return None

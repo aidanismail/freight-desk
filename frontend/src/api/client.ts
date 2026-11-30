@@ -4,6 +4,7 @@ export type Source = {
   status: string;
   source?: string;
   benchmark_code?: string;
+  scope?: string;
   observed_on?: string;
   description?: string;
 };

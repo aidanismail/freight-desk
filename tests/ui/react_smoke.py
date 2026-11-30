@@ -23,10 +23,15 @@ from unittest.mock import patch
 import uvicorn
 sys.path.insert(0, 'src')
 from pilog_cfr_dss.api.main import create_app
-from pilog_cfr_dss.sources.shipandbunker import URL
-bunker = {"provider": "Ship & Bunker", "url": URL, "observed_on": "2026-11-27",
-          "fetched_at": "2026-11-27T09:00:00+00:00", "prices": {"VLSFO": "831.50", "LSMGO": "1090.00"}}
-with patch('pilog_cfr_dss.api.main.fetch_snapshot', side_effect=OSError), patch('pilog_cfr_dss.api.main.verify_benchmarks', side_effect=OSError), patch('pilog_cfr_dss.api.main.fetch_prices', return_value=bunker), patch('pilog_cfr_dss.api.main.read_prices', return_value=None), patch('pilog_cfr_dss.api.main.save_prices'):
+from pilog_cfr_dss.sources.shipandbunker import market_url
+def bunker(market):
+    prices = {
+        "Singapore": {"VLSFO": "831.50", "LSMGO": "1090.00"},
+        "Houston": {"VLSFO": "734.50", "LSMGO": "1159.50"},
+    }
+    return {"provider": "Ship & Bunker", "url": market_url(market), "observed_on": "2026-11-27",
+            "fetched_at": "2026-11-27T09:00:00+00:00", "prices": prices[market]}
+with patch('pilog_cfr_dss.api.main.fetch_snapshot', side_effect=OSError), patch('pilog_cfr_dss.api.main.verify_benchmarks', side_effect=OSError), patch('pilog_cfr_dss.api.main.fetch_prices', side_effect=bunker), patch('pilog_cfr_dss.api.main.read_prices', return_value=None), patch('pilog_cfr_dss.api.main.save_prices'):
     uvicorn.run(create_app(risk_enabled=False), host='127.0.0.1', port=int(sys.argv[1]))
 """
     server = subprocess.Popen([sys.executable, "-B", "-c", code, str(port)], cwd=ROOT)
@@ -118,6 +123,17 @@ with patch('pilog_cfr_dss.api.main.fetch_snapshot', side_effect=OSError), patch(
             assert refreshed.value.headers["cache-control"] == "no-store"
             expect(calculate).to_be_enabled(timeout=30000)
             expect(history.get_by_role("listitem")).to_have_count(2)
+            page.get_by_role("button", name="Pelabuhan muat", exact=True).click()
+            page.get_by_placeholder("Cari pelabuhan atau negara").fill("Barranquilla")
+            page.get_by_role("option", name="Barranquilla, Colombia").click()
+            expect(page.get_by_role("link", name="Ship & Bunker Houston")).to_be_visible(timeout=15000)
+            expect(page.get_by_label("Harga VLSFO (USD/MT)", exact=True)).to_have_value("734,5")
+            expect(page.get_by_text("FIS · HS7TC", exact=False)).to_be_visible()
+            page.get_by_role("button", name="Pelabuhan bongkar", exact=True).click()
+            page.get_by_placeholder("Cari pelabuhan atau negara").fill("Jorf Lasfar")
+            page.get_by_role("option", name="Jorf Lasfar, Morocco").click()
+            expect(page.get_by_text("FIS · Handysize Atlantic 4TC", exact=False)).to_be_visible(timeout=15000)
+            expect(page.get_by_label("Handysize (USD/hari)", exact=True)).to_have_value("18.430")
             page.route("**/api/v1/evaluate", lambda route: route.abort())
             history.get_by_role("button", name="Buka kasus Bontang → Hai Phong").click()
             expect(page.get_by_role("button", name="Download brief", exact=True)).to_be_visible()

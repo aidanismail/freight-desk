@@ -40,8 +40,10 @@ export function Hire({
     const source = caseData.sources[path];
     if (path in edits || source?.status === "manual_override")
       return "Tarif diisi manual";
-    if (source?.benchmark_code)
-      return `FIS · ${source.benchmark_code} · Historis ${source.observed_on}`;
+    if (source?.benchmark_code) {
+      const basis = source.scope === "class_average" ? " · Rata-rata kelas" : "";
+      return `FIS · ${source.benchmark_code} · Historis ${source.observed_on}${basis}`;
+    }
     return source?.status === "historical_replay"
       ? "Nilai dari paket historis"
       : "Nilai awal untuk estimasi";

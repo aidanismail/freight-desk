@@ -37,22 +37,28 @@ def digest(value):
     return sha256(canonical(value).encode("utf-8")).hexdigest()
 
 
-def sync_fearnpulse(case, market, bunker_market=None):
+def sync_bunker(case, bunker_market):
+    market = bunker_market.get("market")
+    for grade in GRADES:
+        path = f"fuel.{grade}.value"
+        if case["sources"].get(path, {}).get("status") == "manual_override":
+            continue
+        price = bunker_market.get("prices", {}).get(grade)
+        item = {"value": price, "unit": "USD/MT", "series": f"{market} {grade}" if market else grade,
+                "market": market, "basis": bunker_market.get("basis"),
+                "provider": bunker_market.get("provider"), "source_reference": bunker_market.get("url"),
+                "source_observed_on": bunker_market.get("observed_on"), "fetched_at": bunker_market.get("fetched_at"),
+                "snapshot_status": bunker_market.get("snapshot_status", "unavailable")}
+        case["fuel"][grade] = item
+        case["sources"][path] = {"original": price, "source": item["source_reference"],
+                                "status": "market_benchmark" if price is not None else "market_unavailable",
+                                "market": market, "basis": item["basis"],
+                                "observation_date": item["source_observed_on"], "fetched_at": item["fetched_at"]}
+
+
+def sync_fearnpulse(case, market, *, include_legacy_bunkers=True):
     case["market_snapshot"] = deepcopy({key: value for key, value in market.items() if key != "raw_payloads"})
-    if bunker_market is not None:
-        for grade in GRADES:
-            path = f"fuel.{grade}.value"
-            if case["sources"].get(path, {}).get("status") == "manual_override":
-                continue
-            price = bunker_market.get("prices", {}).get(grade)
-            item = {"value": price, "unit": "USD/MT", "series": f"Singapore {grade}",
-                    "provider": bunker_market.get("provider"), "source_reference": bunker_market.get("url"),
-                    "source_observed_on": bunker_market.get("observed_on"), "fetched_at": bunker_market.get("fetched_at"),
-                    "snapshot_status": bunker_market.get("snapshot_status", "unavailable")}
-            case["fuel"][grade] = item
-            case["sources"][path] = {"original": price, "source": item["source_reference"],
-                                    "status": "market_benchmark" if price is not None else "market_unavailable",
-                                    "observation_date": item["source_observed_on"], "fetched_at": item["fetched_at"]}
+    if not include_legacy_bunkers:
         return
     for grade, key in (("VLSFO", "fo_price_usd_mt"), ("LSMGO", "do_price_usd_mt")):
         path = f"fuel.{grade}.value"
@@ -129,7 +135,9 @@ def default_case(root: Path, market: dict, bunker_market=None):
         "report_snapshot": read_assessments(root),
         "workbook_source": voyage, "profile_source": baltic,
         "fuel": {}}
-    sync_fearnpulse(case, market, bunker_market)
+    sync_fearnpulse(case, market, include_legacy_bunkers=bunker_market is None)
+    if bunker_market is not None:
+        sync_bunker(case, bunker_market)
     for key, value in case.items():
         if isinstance(value, (str, type(None))) and key not in ("schema", "case_id"):
             provenance[key] = {"original": value, "source": "Approved case default", "status": "default_assumption"}
@@ -276,7 +284,8 @@ def migrate_hire_provenance(case):
         }
 
 
-def matrix(base, origins, destinations, family, root, quantity_basis="nominal", port_overrides=None):
+def matrix(base, origins, destinations, family, root, quantity_basis="nominal", port_overrides=None,
+           *, refresh_bunker=None):
     if len(origins) * len(destinations) > 25:
         raise ValueError("MATRIX_MAX_25_CELLS")
     reference = calculate(base)["classes"][family][quantity_basis]
@@ -303,6 +312,8 @@ def matrix(base, origins, destinations, family, root, quantity_basis="nominal", 
             if inherited:
                 update_route(derived, root)
                 apply_fis(derived, derived.get("hire_snapshot"))
+                if refresh_bunker:
+                    refresh_bunker(derived)
             try:
                 result = evaluate(derived)
                 scenario = result["classes"][family][quantity_basis]
