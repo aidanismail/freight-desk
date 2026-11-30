@@ -2,6 +2,7 @@
 from pilog_cfr_dss.reporting.formatting import number_text as n, price_time
 from pilog_cfr_dss.models.freight_desk import COMMODITIES
 from pilog_cfr_dss.reporting.risk import action_lines, exposure_lines, stress_lines
+from pilog_cfr_dss.sources.shipandbunker import MARKETS, market_url
 
 def clean(value):
     return str(value).replace("|", "/").replace("\r", " ").replace("\n", " ")
@@ -118,7 +119,10 @@ def commercial_brief(result):
         label = 'input manual' if manual else 'harga pembanding'
         series = "seri pembanding sebelumnya" if manual else "seri pembanding"
         observed = "—" if manual else item.get('source_observed_on', '—')
-        source = " [Ship & Bunker Singapore](https://shipandbunker.com/prices/apac/sea/sg-sin-singapore)" if item.get("provider") == "Ship & Bunker" else ""
+        market = item.get("market") or "Singapore"
+        source = ""
+        if item.get("provider") == "Ship & Bunker" and isinstance(market, str) and market in MARKETS:
+            source = f" [Ship & Bunker {market}]({market_url(market)})"
         cached = " (data tersimpan)" if item.get("snapshot_status") == "cached" else ""
         lines.append(f"| {grade}, {label} | {n(item['value'])} USD/MT; {series}: {clean(item['series'])}{source}{cached} | {observed or '—'} |")
     bunker_fetched_at = case["fuel"]["VLSFO"].get("fetched_at")

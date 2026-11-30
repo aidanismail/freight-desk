@@ -1,12 +1,14 @@
 from pathlib import Path
 from unittest import TestCase
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 from fastapi.testclient import TestClient
 
 from pilog_cfr_dss.api.main import create_app
-from pilog_cfr_dss.application.freight_desk import export_case, import_case
+from pilog_cfr_dss.application.freight_desk import default_case, export_case, import_case
 from pilog_cfr_dss.sources.fis import latest_report, parse_report, select_benchmark
+from pilog_cfr_dss.sources.route_distance import port_catalog
+from pilog_cfr_dss.sources.shipandbunker import MARKETS, market_url, route_market
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -65,7 +67,8 @@ class FreightApiTests(TestCase):
     def test_route_change_and_matrix(self):
         case = self.opened()
         load, discharge = ["Kerteh", "Malaysia"], ["Hai Phong", "Vietnam"]
-        changed = self.client.post("/api/v1/cases/route", json={"case": case, "load": load, "discharge": discharge})
+        with patch("pilog_cfr_dss.api.main.bunker_snapshot", return_value=self.bunker("Singapore")):
+            changed = self.client.post("/api/v1/cases/route", json={"case": case, "load": load, "discharge": discharge})
         self.assertEqual(changed.status_code, 200, changed.text)
         routed = changed.json()["case"]
         self.assertEqual(routed["ports"]["load"]["name"], "Kerteh")
@@ -73,6 +76,78 @@ class FreightApiTests(TestCase):
         response = self.client.post("/api/v1/matrix", json={"case": routed, "family": "Handysize", "origins": [load], "destinations": [discharge]})
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(float(response.json()[0]["delta"]), 0)
+
+    @staticmethod
+    def bunker(market):
+        prices = {
+            "Singapore": {"VLSFO": "831.50", "LSMGO": "1090.00"},
+            "Houston": {"VLSFO": "734.50", "LSMGO": "1159.50"},
+            "Gibraltar": {"VLSFO": "792.00", "LSMGO": "1251.00"},
+        }
+        return {"provider": "Ship & Bunker", "market": market, "url": market_url(market),
+                "observed_on": "2026-11-27", "fetched_at": "2026-11-27T09:00:00+00:00",
+                "prices": prices[market], "snapshot_status": "fetched"}
+
+    def test_every_dropdown_port_has_a_published_bunker_market(self):
+        used = set()
+        for name, country in port_catalog(ROOT):
+            with self.subTest(port=name, country=country):
+                port = {"name": name, "country": country}
+                market, basis = route_market(port, {"country": "unmapped"})
+                self.assertIn(market, MARKETS)
+                self.assertEqual(basis, "load")
+                self.assertEqual(route_market({"country": "unmapped"}, port), (market, "discharge"))
+                used.add(market)
+        self.assertEqual(used, set(MARKETS))
+
+    def market_case(self):
+        fearnpulse = {"tc_rates": {}, "bunkers": {}, "fetched_at": None}
+        return default_case(ROOT, fearnpulse, self.bunker("Singapore"))
+
+    def test_route_reprices_bunker_and_fis_and_preserves_manual_inputs(self):
+        barranquilla = ["Barranquilla", "Colombia"]
+        jorf = ["Jorf Lasfar", "Morocco"]
+        with patch("pilog_cfr_dss.api.main.fetch_prices", side_effect=self.bunker) as fetch, patch(
+                "pilog_cfr_dss.api.main.read_prices", return_value=None), patch(
+                "pilog_cfr_dss.api.main.save_prices"):
+            response = self.client.post("/api/v1/cases/route", json={
+                "case": self.market_case(), "load": barranquilla, "discharge": jorf,
+            })
+            self.assertEqual(response.status_code, 200, response.text)
+            case = response.json()["case"]
+            self.assertEqual(case["fuel"]["VLSFO"]["value"], "734.5")
+            self.assertEqual(case["fuel"]["LSMGO"]["value"], "1159.5")
+            self.assertEqual(case["fuel"]["VLSFO"]["source_reference"], market_url("Houston"))
+            self.assertEqual(case["profiles"]["Handysize"]["hire_usd_day"], "18430")
+            self.assertEqual(case["profiles"]["Supramax"]["hire_usd_day"], "23129")
+            self.assertEqual(case["sources"]["profiles.Handysize.hire_usd_day"]["scope"], "regional_basket")
+            response = self.client.post("/api/v1/cases/route", json={
+                "case": case, "load": jorf, "discharge": ["Bontang", "Indonesia"],
+                "edits": {"fuel.VLSFO.value": "810.3", "profiles.Handysize.hire_usd_day": "14000"},
+            })
+        self.assertEqual(response.status_code, 200, response.text)
+        case = response.json()["case"]
+        self.assertEqual(fetch.call_args_list, [call("Houston"), call("Gibraltar")])
+        self.assertEqual(case["fuel"]["VLSFO"]["value"], "810.3")
+        self.assertEqual(case["sources"]["fuel.VLSFO.value"]["status"], "manual_override")
+        self.assertEqual(case["fuel"]["LSMGO"]["value"], "1251.0")
+        self.assertEqual(case["fuel"]["LSMGO"]["market"], "Gibraltar")
+        self.assertEqual(case["profiles"]["Handysize"]["hire_usd_day"], "14000")
+        self.assertEqual(case["profiles"]["Supramax"]["hire_usd_day"], "23569")
+        self.assertEqual(case["sources"]["profiles.Supramax.hire_usd_day"]["scope"], "class_average")
+
+    def test_route_fetch_failure_does_not_use_prior_market_prices(self):
+        with patch("pilog_cfr_dss.api.main.fetch_prices", side_effect=OSError), patch(
+                "pilog_cfr_dss.api.main.read_prices", return_value=None) as read:
+            response = self.client.post("/api/v1/cases/route", json={
+                "case": self.market_case(), "load": ["Barranquilla", "Colombia"], "discharge": ["Jorf Lasfar", "Morocco"],
+            })
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(read.call_args.args[1], "Houston")
+        fuel = response.json()["case"]["fuel"]["LSMGO"]
+        self.assertEqual(fuel["market"], "Houston")
+        self.assertEqual(fuel["snapshot_status"], "unavailable")
+        self.assertIsNone(fuel["value"])
 
     def test_local_fis_report_when_provisioned(self):
         folder = ROOT / "data/sources/market/fis"
@@ -89,6 +164,8 @@ class FreightApiTests(TestCase):
                          ("Handysize Pacific 3TC", "regional_basket"))
         self.assertEqual(select_benchmark(snapshot, "Supramax", {"country": "Indonesia"}, {"country": "India"})[:2],
                          ("S11TC", "class_average"))
+        self.assertEqual(select_benchmark(snapshot, "Supramax", {"country": "Colombia"}, {"country": "Morocco"})[:2],
+                         ("Supramax Atlantic 3TC", "regional_basket"))
         self.assertEqual(latest_report(ROOT)["source_sha256"], snapshot["source_sha256"])
 
     def test_default_falls_back_when_market_sources_are_unavailable(self):

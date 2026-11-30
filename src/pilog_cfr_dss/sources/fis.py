@@ -14,7 +14,10 @@ CLASS_CODES = {"Handysize": "HS7TC", "Supramax": "S11TC"}
 BASKETS = {("Handysize", "Pacific"): "3TC", ("Handysize", "Atlantic"): "4TC",
            ("Supramax", "Pacific"): "3TC", ("Supramax", "Atlantic"): "3TC"}
 PACIFIC = {"Indonesia", "Malaysia", "Vietnam", "Thailand", "Philippines", "Singapore",
-           "China", "Japan", "South Korea", "Korea, Republic of", "Taiwan", "Brunei"}
+           "China", "Japan", "South Korea", "Korea, Republic of", "Taiwan", "Brunei", "Australia"}
+ATLANTIC = {"Colombia", "Venezuela", "Trinidad and Tobago", "United States", "Brazil", "Argentina",
+            "Uruguay", "Morocco", "Portugal", "Belgium", "Germany", "Netherlands", "France",
+            "United Kingdom", "Norway", "Finland", "Lithuania", "Poland", "Nigeria"}
 REPORT_LIMIT = 12_000_000
 ROUTE_CODES = r"HS[1-7]_38|S1[BC]|S4[AB]|S(?:2|3|5|8|9|10|15)"
 REQUIRED = set(CLASS_CODES.values()) | {f"{family} {region} {count}" for (family, region), count in BASKETS.items()}
@@ -90,9 +93,9 @@ def latest_report(root):
 
 def select_benchmark(snapshot, family, load, discharge):
     series = snapshot["series"]
-    # Both endpoints must be in the documented demo Pacific group. Cross-basin and ambiguous routes use the class average.
-    if load["country"] in PACIFIC and discharge["country"] in PACIFIC:
-        regional = f"{family} Pacific {BASKETS[(family, 'Pacific')]}"
-        if regional in series:
-            return regional, "regional_basket", "Kedua pelabuhan berada dalam kelompok Pacific pada demo."
+    for region, countries in (("Pacific", PACIFIC), ("Atlantic", ATLANTIC)):
+        if load["country"] in countries and discharge["country"] in countries:
+            regional = f"{family} {region} {BASKETS[(family, region)]}"
+            if regional in series:
+                return regional, "regional_basket", f"Pembanding regional {region} untuk kedua pelabuhan."
     return CLASS_CODES[family], "class_average", "Pembanding rute dan basket regional belum terverifikasi untuk pelabuhan ini."

@@ -3,6 +3,7 @@ from copy import deepcopy
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation, ROUND_FLOOR
+from functools import lru_cache
 from os import getenv
 from pathlib import Path
 from threading import Lock
@@ -15,7 +16,7 @@ from pydantic import BaseModel, Field
 
 from pilog_cfr_dss.application.freight_desk import (
     apply_fis, default_case, evaluate, export_case, import_case, matrix,
-    override, select_terms, serializable, update_route,
+    override, select_terms, serializable, sync_bunker, sync_fearnpulse, update_route,
 )
 from pilog_cfr_dss.calculations.port_time import working_windows
 from pilog_cfr_dss.models.freight_desk import COMMODITIES, SCHEMA, TERMS
@@ -25,7 +26,10 @@ from pilog_cfr_dss.sources.baltic_profiles import URL as BALTIC_URL, verify_benc
 from pilog_cfr_dss.sources.fertilizer_reports import destination_context
 from pilog_cfr_dss.sources.fearnpulse import fetch_snapshot, latest_saved, save_runtime_snapshot
 from pilog_cfr_dss.sources.route_distance import port_catalog
-from pilog_cfr_dss.sources.shipandbunker import GRADES, fetch_prices, read_prices, save_prices
+from pilog_cfr_dss.sources.fis import latest_report
+from pilog_cfr_dss.sources.shipandbunker import (
+    GRADES, PROVIDER, fetch_prices, market_url, read_prices, route_market, save_prices,
+)
 
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -144,24 +148,35 @@ def fearnpulse_snapshot(root):
     return snapshot, False
 
 
-def bunker_snapshot(root):
-    cache = root / "runtime/shipandbunker/latest.json"
+def bunker_snapshot(root, market):
+    if market is None:
+        return {}
+    cache = root / "runtime/shipandbunker" / f"{market_url(market).rsplit('/', 1)[-1]}.json"
     try:
-        snapshot = fetch_prices()
+        snapshot = fetch_prices(market)
     except (OSError, ValueError):
-        cached = read_prices(cache)
-        return {**cached, "snapshot_status": "cached"} if cached else {}
+        cached = read_prices(cache, market)
+        if cached:
+            return {**cached, "market": market, "snapshot_status": "cached"}
+        return {"market": market, "provider": PROVIDER, "url": market_url(market)}
     with BUNKER_CACHE_LOCK:
-        cached = read_prices(cache)
+        cached = read_prices(cache, market)
         if cached and cached["observed_on"] > snapshot["observed_on"]:
-            return {**cached, "snapshot_status": "cached"}
+            return {**cached, "market": market, "snapshot_status": "cached"}
         if cached and cached["fetched_at"] > snapshot["fetched_at"]:
-            return {**cached, "snapshot_status": "fetched"}
+            return {**cached, "market": market, "snapshot_status": "fetched"}
         try:
             save_prices(cache, snapshot)
         except OSError:
             pass
-    return {**snapshot, "snapshot_status": "fetched"}
+    return {**snapshot, "market": market, "snapshot_status": "fetched"}
+
+
+def update_bunker_for_route(case, lookup):
+    if all(case["sources"].get(f"fuel.{grade}.value", {}).get("status") == "manual_override" for grade in GRADES):
+        return
+    market, basis = route_market(case["ports"]["load"], case["ports"]["discharge"])
+    sync_bunker(case, {**lookup(market), "basis": basis})
 
 
 def baltic_status():
@@ -202,12 +217,12 @@ def create_app(root=ROOT, *, risk_enabled=None):
         response.headers["Cache-Control"] = "no-store"
         with ThreadPoolExecutor(max_workers=3) as pool:
             market = pool.submit(fearnpulse_snapshot, root)
-            bunker = pool.submit(bunker_snapshot, root)
             baltic = pool.submit(baltic_status)
+            empty_snapshot = {"tc_rates": {}, "bunkers": {}, "fetched_at": None}
+            case = default_case(root, empty_snapshot, {})
+            update_bunker_for_route(case, lambda hub: bunker_snapshot(root, hub))
             snapshot, fallback = market.result()
-            if snapshot is None:
-                snapshot = {"tc_rates": {}, "bunkers": {}, "fetched_at": None}
-            case = default_case(root, snapshot, bunker.result())
+            sync_fearnpulse(case, snapshot or empty_snapshot, include_legacy_bunkers=False)
             case["profile_source"]["live_verification"] = baltic.result()
             normalize_inputs(case)
         return {"case": serializable(case), "market_fallback": fallback}
@@ -226,7 +241,8 @@ def create_app(root=ROOT, *, risk_enabled=None):
                 changed = True
         if changed:
             update_route(case, root)
-            apply_fis(case, case.get("hire_snapshot"))
+            apply_fis(case, latest_report(root) or case.get("hire_snapshot"))
+            update_bunker_for_route(case, lambda market: bunker_snapshot(root, market))
             normalize_inputs(case)
         return {"case": serializable(case)}
 
@@ -250,7 +266,24 @@ def create_app(root=ROOT, *, risk_enabled=None):
             raise ValueError("Pelabuhan matrix tidak ditemukan dalam katalog.")
         case = editable_case(payload)
         overrides = {(side, name, country): values for side, name, country, values in payload.port_overrides}
-        cells = matrix(case, payload.origins, payload.destinations, payload.family, root, payload.quantity_basis, overrides)
+        @lru_cache
+        def lookup(market):
+            automatic = [case["fuel"][grade] for grade in GRADES
+                         if case["sources"].get(f"fuel.{grade}.value", {}).get("status") != "manual_override"]
+            if market and automatic and all(item.get("market") == market and item.get("value") for item in automatic):
+                item = automatic[0]
+                return {"market": market, "provider": item["provider"], "url": item["source_reference"],
+                        "fetched_at": item["fetched_at"], "observed_on": item["source_observed_on"],
+                        "snapshot_status": item["snapshot_status"],
+                        "prices": {grade: case["fuel"][grade]["value"] for grade in GRADES}}
+            return bunker_snapshot(root, market)
+
+        def refresh_bunker(derived):
+            update_bunker_for_route(derived, lookup)
+            normalize_inputs(derived)
+
+        cells = matrix(case, payload.origins, payload.destinations, payload.family, root, payload.quantity_basis, overrides,
+                       refresh_bunker=refresh_bunker)
         return serializable([{key: value for key, value in cell.items() if key != "result"} for cell in cells])
 
     @app.post("/api/v1/cases/import")

@@ -32,6 +32,28 @@ Untuk belajar modul risiko dan hedging secara lokal, jalankan `$env:FREIGHT_RISK
 
 Setiap perhitungan yang selesai masuk ke **Riwayat kasus** di browser. Buka hasil lama dari riwayat atau download paket JSON untuk dipindah ke browser lain.
 
+## Harga pasar menurut rute
+
+Saat pelabuhan muat atau bongkar berubah, Freight Desk mengambil harga bunker Ship & Bunker dan memilih seri sewa dari laporan FIS terbaru yang tersedia di aplikasi. Harga bunker mengikuti pasar pelabuhan muat. Jika pelabuhan muat belum terpetakan, sistem memakai pasar pelabuhan bongkar. Quotation yang diisi manual tetap berlaku untuk kolom tersebut.
+
+| Pasar pelabuhan dalam katalog | Pembanding bunker |
+|---|---|
+| Asia Tenggara, Bangladesh dan Australia | [Singapore](https://shipandbunker.com/prices/apac/sea/sg-sin-singapore) |
+| China, Jepang, Korea Selatan dan Taiwan | [Hong Kong](https://shipandbunker.com/prices/apac/ea/cn-hok-hong-kong) |
+| Teluk AS dan Karibia, termasuk Barranquilla, Jose dan Point Lisas | [Houston](https://shipandbunker.com/prices/am/usgac/us-hou-houston) |
+| Pantai Pasifik Meksiko dan Chile | [LA / Long Beach](https://shipandbunker.com/prices/am/nampac/us-lax-la-long-beach) |
+| Pesisir Atlantik Brasil, Argentina dan Uruguay | [Santos](https://shipandbunker.com/prices/am/samatl/br-ssz-santos) |
+| Antwerp | [Antwerp](https://shipandbunker.com/prices/emea/nwe/be-anr-antwerp) |
+| Eropa Utara dan Barat, termasuk pelabuhan Laut Baltik | [Rotterdam](https://shipandbunker.com/prices/emea/nwe/nl-rtm-rotterdam) |
+| Maroko, Portugal, Aljazair dan Nigeria | [Gibraltar](https://shipandbunker.com/prices/emea/medabs/gi-gib-gibraltar) |
+| Libya, Mesir dan Italia | [Piraeus](https://shipandbunker.com/prices/emea/medabs/gr-pir-piraeus) |
+| Turki dan pelabuhan Laut Hitam | [Istanbul](https://shipandbunker.com/prices/emea/medabs/tr-ist-istanbul) |
+| Timur Tengah, India dan Richards Bay di sisi Samudra Hindia | [Fujairah](https://shipandbunker.com/prices/emea/me/ae-fjr-fujairah) |
+
+Benchmark bunker mewakili harga indikatif USD/MT. Untuk pengisian di pelabuhan tertentu, gunakan quotation pemasok. Jika pembaruan gagal, sistem hanya boleh memakai harga terakhir dari hub yang sama dan menampilkan tanggalnya. Jika hub tersebut belum memiliki harga tersimpan, kolom harga tetap kosong.
+
+Untuk hire, FIS menggunakan basket Atlantic atau Pacific jika kedua pelabuhan cocok dengan satu pasar. Rute lintas pasar atau yang cakupannya belum cocok memakai rata-rata kelas `HS7TC` atau `S11TC`. Seri dan tanggal laporan tampil di aplikasi. Perubahan rute memilih seri dari laporan yang tersedia, dan penggantian tanggal laporan memerlukan snapshot FIS yang lebih baru.
+
 ## Pengujian
 
 ```powershell
