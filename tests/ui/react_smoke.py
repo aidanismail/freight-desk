@@ -22,9 +22,12 @@ import sys
 from unittest.mock import patch
 import uvicorn
 sys.path.insert(0, 'src')
-from pilog_cfr_dss.api.main import app
-with patch('pilog_cfr_dss.api.main.fetch_snapshot', side_effect=OSError), patch('pilog_cfr_dss.api.main.verify_benchmarks', side_effect=OSError):
-    uvicorn.run(app, host='127.0.0.1', port=int(sys.argv[1]))
+from pilog_cfr_dss.api.main import create_app
+from pilog_cfr_dss.sources.shipandbunker import URL
+bunker = {"provider": "Ship & Bunker", "url": URL, "observed_on": "2026-11-27",
+          "fetched_at": "2026-11-27T09:00:00+00:00", "prices": {"VLSFO": "831.50", "LSMGO": "1090.00"}}
+with patch('pilog_cfr_dss.api.main.fetch_snapshot', side_effect=OSError), patch('pilog_cfr_dss.api.main.verify_benchmarks', side_effect=OSError), patch('pilog_cfr_dss.api.main.fetch_prices', return_value=bunker), patch('pilog_cfr_dss.api.main.read_prices', return_value=None), patch('pilog_cfr_dss.api.main.save_prices'):
+    uvicorn.run(create_app(risk_enabled=False), host='127.0.0.1', port=int(sys.argv[1]))
 """
     server = subprocess.Popen([sys.executable, "-B", "-c", code, str(port)], cwd=ROOT)
     try:
@@ -50,12 +53,14 @@ with patch('pilog_cfr_dss.api.main.fetch_snapshot', side_effect=OSError), patch(
             history = page.get_by_role("complementary", name="Riwayat kasus")
             expect(history.get_by_text("Hasil perhitungan freight akan muncul di sini.")).to_be_visible()
             expect(page.get_by_text("FIS · HS7TC", exact=False)).to_be_visible()
-            expect(page.get_by_label("Muatan nominal (MT)", exact=True)).to_have_value("30.000,00")
+            expect(page.get_by_label("Muatan nominal (MT)", exact=True)).to_have_value("30.000")
+            expect(page.get_by_label("Harga VLSFO (USD/MT)", exact=True)).to_have_value("831,5")
+            expect(page.get_by_label("Harga LSMGO (USD/MT)", exact=True)).to_have_value("1.090,0")
             distance = page.get_by_label("Jarak laut (NM)", exact=True)
             distance.focus()
             distance.fill("4015.8396")
             distance.press("Tab")
-            expect(distance).to_have_value("4.015,83")
+            expect(distance).to_have_value("4.015")
             with page.expect_request("**/api/v1/evaluate") as calculation:
                 calculate.click()
             assert calculation.value.post_data_json["edits"]["distance_nm"] == "4015.8396"
@@ -82,15 +87,17 @@ with patch('pilog_cfr_dss.api.main.fetch_snapshot', side_effect=OSError), patch(
             remove_cost.click()
             expect(remove_cost).to_have_count(0)
             file = ROOT / "tests/fixtures/fd3_risk_pilog_open_hire.json"
-            page.locator('input[type="file"]').set_input_files(str(file))
-            expect(page.get_by_text("Analisis risiko dan mitigasi", exact=True)).to_be_visible()
-            expect(page.get_by_role("checkbox", name="Analisis risiko dan mitigasi")).to_be_checked()
+            with page.expect_response("**/api/v1/cases/import"):
+                page.locator('input[type="file"]').set_input_files(str(file))
+            expect(page.get_by_role("button", name="Pelabuhan bongkar", exact=True)).to_contain_text("Hai Phong")
+            expect(page.get_by_role("checkbox", name="Analisis risiko dan mitigasi")).to_have_count(0)
             calculate.click()
-            expect(page.get_by_text("Kajian beli FFA.", exact=True)).to_be_visible(timeout=30000)
-            expect(page.get_by_text("-2.747,19", exact=True)).to_be_visible()
+            expect(page.get_by_role("heading", name="Commercial Brief", exact=True)).to_be_visible()
             with page.expect_download() as dl:
                 page.get_by_role("button", name="Download brief", exact=True).click()
-            assert dl.value.path().read_text(encoding="utf-8").count("\n## ") == 5
+            brief = dl.value.path().read_text(encoding="utf-8")
+            assert brief.count("\n## ") == 5
+            assert "Kajian beli FFA" not in brief
             with page.expect_download() as bundle:
                 page.get_by_role("button", name="Download kasus", exact=True).click()
             assert bundle.value.suggested_filename.endswith(".json")
@@ -106,13 +113,15 @@ with patch('pilog_cfr_dss.api.main.fetch_snapshot', side_effect=OSError), patch(
             expect(matrix.get_by_role("button", name="Hapus Mundra, India")).to_have_count(0)
             expect(history.get_by_role("listitem")).to_have_count(2)
             expect(history.get_by_role("listitem").first).to_contain_text("Bontang → Hai Phong")
-            page.reload()
+            with page.expect_response("**/api/v1/cases/default") as refreshed:
+                page.reload()
+            assert refreshed.value.headers["cache-control"] == "no-store"
             expect(calculate).to_be_enabled(timeout=30000)
             expect(history.get_by_role("listitem")).to_have_count(2)
             page.route("**/api/v1/evaluate", lambda route: route.abort())
             history.get_by_role("button", name="Buka kasus Bontang → Hai Phong").click()
-            expect(page.get_by_text("Kajian beli FFA.", exact=True)).to_be_visible()
-            expect(page.get_by_text("-2.747,19", exact=True)).to_be_visible()
+            expect(page.get_by_role("button", name="Download brief", exact=True)).to_be_visible()
+            expect(page.get_by_text("Kajian beli FFA.", exact=True)).to_have_count(0)
             page.set_viewport_size({"width": 390, "height": 844})
             history.get_by_role("button", name="Riwayat kasus").click()
             page.route("**/api/v1/cases/export", lambda route: route.abort())
@@ -120,14 +129,14 @@ with patch('pilog_cfr_dss.api.main.fetch_snapshot', side_effect=OSError), patch(
                 history.get_by_role("button", name="Download kasus Bontang → Mundra").click()
             page.locator('input[type="file"]').set_input_files(str(saved.value.path()))
             expect(page.get_by_role("button", name="Pelabuhan bongkar", exact=True)).to_contain_text("Mundra, India")
-            expect(page.get_by_label("Jarak laut (NM)", exact=True)).to_have_value("4.015,83")
+            expect(page.get_by_label("Jarak laut (NM)", exact=True)).to_have_value("4.015")
             page.once("dialog", lambda dialog: dialog.accept())
             history.get_by_role("button", name="Hapus riwayat Bontang → Hai Phong").click()
             expect(history.get_by_role("listitem")).to_have_count(1)
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
             assert not errors, errors
             browser.close()
-        print("PASS: React + FastAPI, case import/export, FIS source, FFA brief, matrix, responsive viewport.")
+        print("PASS: React + FastAPI with risk hidden, case import/export, FIS, brief, matrix and responsive layout.")
     finally:
         server.terminate()
         server.wait(timeout=10)

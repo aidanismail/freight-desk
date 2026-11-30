@@ -15,6 +15,7 @@ from pilog_cfr_dss.sources.fertilizer_reports import read_assessments
 from pilog_cfr_dss.decisions.freight_desk import recommend
 from pilog_cfr_dss.validation.numbers import unique_object
 from pilog_cfr_dss.sources.fis import latest_report, select_benchmark
+from pilog_cfr_dss.sources.shipandbunker import GRADES
 
 
 def serializable(value):
@@ -36,8 +37,23 @@ def digest(value):
     return sha256(canonical(value).encode("utf-8")).hexdigest()
 
 
-def sync_fearnpulse(case, market):
+def sync_fearnpulse(case, market, bunker_market=None):
     case["market_snapshot"] = deepcopy({key: value for key, value in market.items() if key != "raw_payloads"})
+    if bunker_market is not None:
+        for grade in GRADES:
+            path = f"fuel.{grade}.value"
+            if case["sources"].get(path, {}).get("status") == "manual_override":
+                continue
+            price = bunker_market.get("prices", {}).get(grade)
+            item = {"value": price, "unit": "USD/MT", "series": f"Singapore {grade}",
+                    "provider": bunker_market.get("provider"), "source_reference": bunker_market.get("url"),
+                    "source_observed_on": bunker_market.get("observed_on"), "fetched_at": bunker_market.get("fetched_at"),
+                    "snapshot_status": bunker_market.get("snapshot_status", "unavailable")}
+            case["fuel"][grade] = item
+            case["sources"][path] = {"original": price, "source": item["source_reference"],
+                                    "status": "market_benchmark" if price is not None else "market_unavailable",
+                                    "observation_date": item["source_observed_on"], "fetched_at": item["fetched_at"]}
+        return
     for grade, key in (("VLSFO", "fo_price_usd_mt"), ("LSMGO", "do_price_usd_mt")):
         path = f"fuel.{grade}.value"
         if case["sources"].get(path, {}).get("status") == "manual_override":
@@ -51,7 +67,7 @@ def sync_fearnpulse(case, market):
         }
 
 
-def default_case(root: Path, market: dict):
+def default_case(root: Path, market: dict, bunker_market=None):
     if not market:
         raise ValueError("MARKET_SNAPSHOT_REQUIRED")
     catalog_dir = root / "data/catalogs"
@@ -113,7 +129,7 @@ def default_case(root: Path, market: dict):
         "report_snapshot": read_assessments(root),
         "workbook_source": voyage, "profile_source": baltic,
         "fuel": {}}
-    sync_fearnpulse(case, market)
+    sync_fearnpulse(case, market, bunker_market)
     for key, value in case.items():
         if isinstance(value, (str, type(None))) and key not in ("schema", "case_id"):
             provenance[key] = {"original": value, "source": "Approved case default", "status": "default_assumption"}
@@ -178,11 +194,11 @@ def override(case, path, value):
     return True
 
 
-def evaluate(case):
+def evaluate(case, *, include_risk=True):
     frozen = deepcopy(case)
     result = calculate(frozen)
     result["recommendation"] = recommend(result)
-    if risk := risk_input(frozen):
+    if include_risk and (risk := risk_input(frozen)):
         result["risk_assessment"] = assess(frozen, result, risk)
     result.update(case_id=frozen["case_id"], input_sha256=digest(frozen),
                   calculated_at=datetime.now(timezone.utc).isoformat(), case=frozen)

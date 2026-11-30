@@ -6,9 +6,10 @@ import { fmt } from "../../lib/number-format";
 
 const BriefContent = lazy(() => import("./brief-content"));
 
-export function Results({ evaluation }: { evaluation: Evaluation }) {
+export function Results({ evaluation, riskEnabled }: { evaluation: Evaluation; riskEnabled: boolean }) {
   const { result, case: data, brief } = evaluation;
-  const risk = result.risk_assessment;
+  const risk = riskEnabled ? result.risk_assessment : undefined;
+  const canShowBrief = riskEnabled || !result.risk_assessment;
   const primary = risk?.primary;
   const baseline =
     primary &&
@@ -169,7 +170,7 @@ export function Results({ evaluation }: { evaluation: Evaluation }) {
       <section className="workspace-section" id="brief">
         <div className="flex flex-wrap items-center justify-between gap-2 [&>h2]:mb-0">
           <h2>Commercial Brief</h2>
-          <Button
+          {canShowBrief && <Button
             variant="outline"
             size="sm"
             onClick={() =>
@@ -181,11 +182,13 @@ export function Results({ evaluation }: { evaluation: Evaluation }) {
             }
           >
             <Download aria-hidden /> Download brief
-          </Button>
+          </Button>}
         </div>
-        <Suspense fallback={<p className="mt-3 text-sm text-pilog-muted" role="status">Memuat brief…</p>}>
-          <BriefContent brief={brief} />
-        </Suspense>
+        {canShowBrief ? (
+          <Suspense fallback={<p className="mt-3 text-sm text-pilog-muted" role="status">Memuat brief…</p>}>
+            <BriefContent brief={brief} />
+          </Suspense>
+        ) : <p className="mt-3 text-sm text-pilog-muted">Hitung ulang untuk membuat Commercial Brief terbaru.</p>}
       </section>
     </>
   );

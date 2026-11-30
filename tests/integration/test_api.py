@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from pilog_cfr_dss.api.main import app
+from pilog_cfr_dss.api.main import create_app
 from pilog_cfr_dss.application.freight_desk import export_case, import_case
 from pilog_cfr_dss.sources.fis import latest_report, parse_report, select_benchmark
 
@@ -15,7 +15,7 @@ FIXTURE = ROOT / "tests/fixtures/fd3_risk_pilog_open_hire.json"
 
 class FreightApiTests(TestCase):
     def setUp(self):
-        self.client = TestClient(app)
+        self.client = TestClient(create_app(risk_enabled=True))
 
     def opened(self):
         response = self.client.post("/api/v1/cases/import", content=FIXTURE.read_bytes())
@@ -28,8 +28,8 @@ class FreightApiTests(TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         result = response.json()
         self.assertIn("Kajian beli FFA", result["brief"])
-        self.assertIn("45.031,87", result["brief"])
-        self.assertIn("-2.747,19", result["brief"])
+        self.assertIn("44.929,46", result["brief"])
+        self.assertIn("-1.684,24", result["brief"])
         self.assertEqual(len(result["brief"].split("\n## ")), 6)
         exported = self.client.post("/api/v1/cases/export", json={"case": case})
         self.assertEqual(exported.status_code, 200, exported.text)
@@ -49,6 +49,18 @@ class FreightApiTests(TestCase):
         result = response.json()
         self.assertTrue(result["result"]["risk_assessment"]["scope_matches"])
         self.assertIn("Klausul / tindak lanjut", result["brief"])
+
+    def test_demo_hides_risk_analysis_without_losing_saved_inputs(self):
+        case = self.opened()
+        with patch.dict("os.environ", {"FREIGHT_RISK_ENABLED": "0"}):
+            demo = TestClient(create_app())
+        self.assertFalse(demo.get("/api/v1/catalog").json()["risk_enabled"])
+        response = demo.post("/api/v1/evaluate", json={"case": case})
+        self.assertEqual(response.status_code, 200, response.text)
+        result = response.json()
+        self.assertNotIn("risk_assessment", result["result"])
+        self.assertNotIn("Kajian beli FFA", result["brief"])
+        self.assertEqual(result["case"]["risk_assessment"], case["risk_assessment"])
 
     def test_route_change_and_matrix(self):
         case = self.opened()
@@ -81,12 +93,39 @@ class FreightApiTests(TestCase):
 
     def test_default_falls_back_when_market_sources_are_unavailable(self):
         with patch("pilog_cfr_dss.api.main.fetch_snapshot", side_effect=OSError), patch(
-                "pilog_cfr_dss.api.main.verify_benchmarks", side_effect=OSError):
+                "pilog_cfr_dss.api.main.verify_benchmarks", side_effect=OSError), patch(
+                "pilog_cfr_dss.api.main.fetch_prices", side_effect=OSError), patch(
+                "pilog_cfr_dss.api.main.read_prices", return_value=None):
             response = self.client.get("/api/v1/cases/default")
         self.assertEqual(response.status_code, 200, response.text)
         body = response.json()
         self.assertTrue(body["market_fallback"])
         self.assertEqual(body["case"]["profile_source"]["live_verification"]["status"], "unavailable")
+        self.assertIsNone(body["case"]["fuel"]["VLSFO"]["value"])
+        self.assertEqual(self.client.post("/api/v1/evaluate", json={"case": body["case"]}).status_code, 422)
+        manual = self.client.post("/api/v1/evaluate", json={"case": body["case"], "edits": {
+            "fuel.VLSFO.value": "800", "fuel.LSMGO.value": "1050",
+        }})
+        self.assertEqual(manual.status_code, 200, manual.text)
+
+    def test_new_case_reloads_bunker_prices_even_if_tc_fetch_fails(self):
+        from pilog_cfr_dss.sources.shipandbunker import URL
+        first = {"provider": "Ship & Bunker", "url": URL, "observed_on": "2026-11-26",
+                 "fetched_at": "2026-11-26T08:00:00+00:00", "prices": {"VLSFO": "811.50", "LSMGO": "1077.50"}}
+        second = {**first, "observed_on": "2026-11-27", "fetched_at": "2026-11-27T08:00:00+00:00",
+                  "prices": {"VLSFO": "831.50", "LSMGO": "1090.00"}}
+        with patch("pilog_cfr_dss.api.main.fetch_snapshot", side_effect=OSError), patch(
+                "pilog_cfr_dss.api.main.verify_benchmarks", side_effect=OSError), patch(
+                "pilog_cfr_dss.api.main.fetch_prices", side_effect=[first, second, OSError]) as fetch, patch(
+                "pilog_cfr_dss.api.main.read_prices", side_effect=[None, first, second]), patch(
+                "pilog_cfr_dss.api.main.save_prices"):
+            responses = [self.client.get("/api/v1/cases/default") for _ in range(3)]
+        self.assertEqual(fetch.call_count, 3)
+        self.assertTrue(all(response.headers["Cache-Control"] == "no-store" for response in responses))
+        prices = [response.json()["case"]["fuel"]["VLSFO"] for response in responses]
+        self.assertEqual([item["value"] for item in prices], ["811.5", "831.5", "831.5"])
+        self.assertEqual([item["snapshot_status"] for item in prices], ["fetched", "fetched", "cached"])
+        self.assertEqual(prices[-1]["source_observed_on"], "2026-11-27")
 
     def test_legacy_benchmark_data_is_retired_without_repricing(self):
         case = self.opened()

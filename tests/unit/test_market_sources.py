@@ -5,6 +5,8 @@ import unittest
 from unittest.mock import patch
 
 from pilog_cfr_dss.sources.fearnpulse import normalize_payloads, _request
+from pilog_cfr_dss.sources.shipandbunker import parse_prices
+from datetime import datetime
 from pilog_cfr_dss.sources.voyage_profiles import read_profiles
 from pilog_cfr_dss.reporting.formatting import price_time
 from decimal import Decimal as D
@@ -96,6 +98,26 @@ class MarketParserTests(unittest.TestCase):
             with self.assertRaisesRegex(OSError, "offline"):
                 _request("https://fearnpulse.com/")
         self.assertEqual(request.call_count, 2)
+
+
+class ShipAndBunkerParserTests(unittest.TestCase):
+    def test_selects_newest_date_and_matching_grades_instead_of_changes(self):
+        html = """<table class="port-prices">
+        <tr><th>Date</th><th>LSMGO</th><th>HSFO</th><th>VLSFO</th><th>MGO</th></tr>
+        <tr><td><span class="rl-full">Thu, Nov 26</span></td>
+        <td><span class="price-val">1,077.50</span></td><td></td>
+        <td><span class="price-val">811.50</span></td><td></td></tr>
+        <tr><td><span class="rl-full">Fri, Nov 27</span></td>
+        <td><span class="price-val">1,090.00</span><span class="price-chg">12.50</span></td>
+        <td><span class="price-val">612.50</span></td>
+        <td><span class="price-val">831.50</span><span class="price-hl">866.50</span></td>
+        <td><span class="price-val">1,111.00</span></td></tr></table>"""
+        fetched = datetime.fromisoformat("2026-11-30T04:00:00+00:00")
+        result = parse_prices(html, fetched)
+        self.assertEqual(result["observed_on"], "2026-11-27")
+        self.assertEqual(result["prices"], {"VLSFO": "831.50", "LSMGO": "1090.00"})
+        with self.assertRaisesRegex(ValueError, "tidak lengkap"):
+            parse_prices(html.replace("1,090.00", "—"), fetched)
 
 
 class WorkbookProfilesTests(unittest.TestCase):

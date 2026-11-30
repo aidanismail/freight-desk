@@ -54,7 +54,7 @@ export function SpreadMatrix({ caseData, catalog }: { caseData: Case; catalog: C
         const key = JSON.stringify(port);
         const update = (name: string, value: unknown) => setOverrides(old => ({ ...old, [key]: { ...old[key], [name]: value } }));
         return <div key={key}><h3>{side === 'load' ? 'Muat' : 'Bongkar'} · {name}, {country}</h3><div className="mb-3 grid grid-cols-1 gap-3.5 min-[681px]:grid-cols-[repeat(auto-fit,minmax(190px,1fr))] [&>*]:min-w-0">
-          {([['rate_mt_day', 'Laju penanganan (MT/hari)'], ['port_da_usd', 'Port DA (USD)'], ['draft_limit_m', 'Batas draft (m)'],
+          {([['rate_mt_day', 'Kecepatan muat/bongkar (MT/hari)'], ['port_da_usd', 'Port DA (USD)'], ['draft_limit_m', 'Batas draft (m)'],
             ['time_margin_percent', 'Margin waktu (%)']] as const).map(([name, label]) => <Input key={name} label={label} type="number"
               value={overrides[key]?.[name] ?? (name === 'draft_limit_m' ? null : caseData.ports[side][name])}
               change={value => update(name, value || null)} />)}

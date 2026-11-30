@@ -118,7 +118,12 @@ def commercial_brief(result):
         label = 'input manual' if manual else 'harga pembanding'
         series = "seri pembanding sebelumnya" if manual else "seri pembanding"
         observed = "—" if manual else item.get('source_observed_on', '—')
-        lines.append(f"| {grade}, {label} | {n(item['value'])} USD/MT; {series}: {clean(item['series'])} | {observed} |")
+        source = " [Ship & Bunker Singapore](https://shipandbunker.com/prices/apac/sea/sg-sin-singapore)" if item.get("provider") == "Ship & Bunker" else ""
+        cached = " (data tersimpan)" if item.get("snapshot_status") == "cached" else ""
+        lines.append(f"| {grade}, {label} | {n(item['value'])} USD/MT; {series}: {clean(item['series'])}{source}{cached} | {observed or '—'} |")
+    bunker_fetched_at = case["fuel"]["VLSFO"].get("fetched_at")
+    if bunker_fetched_at:
+        lines += ["", f"Harga bunker diambil pada {price_time(bunker_fetched_at)}."]
     sources = {(x["publisher"], x["source_file"], x["observation_date"]) for x in case.get("report_snapshot", {}).get("records", []) if x["product"] == case["commodity"]}
     for publisher, file, date in sorted(sources):
         lines.append(f"| {publisher}, konteks harga barang | {clean(file)} | {date} |")
