@@ -1,6 +1,6 @@
 import { Check, ChevronsUpDown, X } from "lucide-react";
 import { useId, useState } from "react";
-import { fmt } from "../lib/number-format";
+import { fmt, inputPrecision } from "../lib/number-format";
 import { Button } from "./ui/button";
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "./ui/command";
 import { Input as TextInput } from "./ui/input";
@@ -29,7 +29,7 @@ export function Input({ label, value, change, type = "text", optional }: {
         inputMode={numeric ? "decimal" : undefined}
         step={type === "number" ? "any" : undefined}
         className={numeric ? "tabular-nums" : undefined}
-        value={numeric && !editing && raw !== "" ? fmt(raw) : raw}
+        value={numeric && !editing && raw !== "" ? fmt(raw, inputPrecision[label] ?? 2) : raw}
         onFocus={numeric ? () => setEditing(true) : undefined}
         onBlur={numeric ? () => setEditing(false) : undefined}
         onChange={(event) => change(event.target.value)}

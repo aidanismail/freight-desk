@@ -1,14 +1,39 @@
-const numberFormat = new Intl.NumberFormat("id-ID", {
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-  roundingMode: "floor"
-});
+// Display precision by unit. Values passed to the calculation remain unchanged.
+export const inputPrecision: Record<string, number> = {
+  "Stowage factor (m³/MT)": 3,
+  "Summer draft (m)": 3,
+  "Batas draft (m)": 3,
+  "TPC (MT/cm)": 2,
+  "Kecepatan laden (knot)": 1,
+  "Jarak laut (NM)": 0,
+  "Muatan nominal (MT)": 0,
+  "Toleransi muatan (%)": 0,
+  "Kecepatan muat/bongkar (MT/hari)": 0,
+  "Port DA (USD)": 0,
+  "Margin waktu (%)": 0,
+  "Waktu tunggu (hari)": 1,
+  "Waktu tambahan (hari)": 1,
+  "Harga VLSFO (USD/MT)": 1,
+  "Harga LSMGO (USD/MT)": 1,
+  "Waktu tambahan untuk bunkering (hari)": 1,
+  "Handysize (USD/hari)": 0,
+  "Supramax (USD/hari)": 0,
+  "Tarif sewa kedua kelas (USD/hari)": 0,
+  "DWT (MT)": 0,
+  "Kapasitas palka (m³)": 0,
+  "Alokasi berat constants kapal (MT)": 1,
+  "Jumlah (USD)": 1
+};
 
 // Decimal values from the API are strings. Intl can format them without converting to a float.
-const formatDecimal = numberFormat.format as (value: string | number) => string;
-
-export function fmt(value: unknown): string {
+export function fmt(value: unknown, decimals = 2): string {
   if (typeof value !== "number" && typeof value !== "string") return "—";
   if ((typeof value === "string" && !value.trim()) || !Number.isFinite(Number(value))) return "—";
+  const formatter = new Intl.NumberFormat("id-ID", {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+    roundingMode: "floor"
+  });
+  const formatDecimal = formatter.format as (value: string | number) => string;
   return formatDecimal(value);
 }

@@ -3,7 +3,6 @@
 These are the read-only operations used by the public site, not a licensed
 integration guarantee. No cookies, browser account, credentials or mutations.
 """
-from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import hashlib
@@ -42,7 +41,7 @@ def _positive(value, field):
     return str(result)
 
 
-def normalize_payloads(raw: dict[str, str], fetched_at: str) -> dict:
+def normalize_payloads(raw: dict[str, str], fetched_at: str, *, include_bunkers: bool = True) -> dict:
     fetched = timestamp(fetched_at)
     report_data = _decode(raw["fearnpulse_report.json"])
     reports = report_data.get("data", {}).get("report", [])
@@ -78,7 +77,7 @@ def normalize_payloads(raw: dict[str, str], fetched_at: str) -> dict:
     if set(tc) != set(ROUTES):
         raise ValueError("FEARNPULSE_MISSING_REQUIRED_CLASS")
     bunkers = {}
-    for key, (series_id, name) in BUNKERS.items():
+    for key, (series_id, name) in (BUNKERS.items() if include_bunkers else ()):
         payload = _decode(raw[f"fearnpulse_{series_id}.json"])
         columns = payload.get("columns", [])
         if not {"tsid", "value", "date"}.issubset(columns) or len(columns) != len(set(columns)):
@@ -114,7 +113,8 @@ def normalize_payloads(raw: dict[str, str], fetched_at: str) -> dict:
 def _request(url, payload=None):
     content = None if payload is None else json.dumps(payload).encode("utf-8")
     request = Request(url, data=content, headers={"User-Agent": "Mozilla/5.0 PILOG-CFR-DSS/1.0",
-        "Accept": "application/json", "Content-Type": "application/json", "Referer": "https://fearnpulse.com/"})
+        "Accept": "application/json", "Content-Type": "application/json", "Referer": "https://fearnpulse.com/",
+        "Cache-Control": "no-cache"})
     # One bounded retry; failure never becomes a made-up quote or a zero.
     for attempt in range(2):
         try:
@@ -137,12 +137,7 @@ def fetch_snapshot() -> dict:
     raw["fearnpulse_tc.json"] = _request(GRAPHQL, {"operationName": "GetRatesByMetaByRange", "query": RATES_QUERY,
         "variables": {"routes": list(ROUTES.values()), "rateTypes": ["BULK"], "rateSubtypes": ["TC"],
                       "dateFrom": (published.date() - timedelta(days=30)).isoformat(), "dateTo": date_to}})
-    def bunker(entry):
-        series_id, _ = entry
-        return f"fearnpulse_{series_id}.json", _request(f"https://fearnpulse.com/api/marketapi/TS?last=2&id={series_id}&date_to={now.date().isoformat()}")
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        raw.update(dict(pool.map(bunker, BUNKERS.values())))
-    return normalize_payloads(raw, datetime.now(timezone.utc).isoformat())
+    return normalize_payloads(raw, datetime.now(timezone.utc).isoformat(), include_bunkers=False)
 
 
 def save_runtime_snapshot(snapshot: dict, folder: Path) -> None:
@@ -176,7 +171,8 @@ def latest_saved(root: Path, runtime_folder: Path | None = None) -> dict | None:
         try:
             snapshot = json.loads(path.read_text(encoding='utf-8'))
             timestamp(snapshot['fetched_at'])
-            if snapshot.get('snapshot_version') != 'FP.1' or set(snapshot.get('tc_rates', {})) != set(ROUTES) or set(snapshot.get('bunkers', {})) != set(BUNKERS):
+            if (snapshot.get('snapshot_version') != 'FP.1' or set(snapshot.get('tc_rates', {})) != set(ROUTES)
+                    or set(snapshot.get('bunkers', {})) not in (set(), set(BUNKERS))):
                 continue
             snapshots.append(snapshot)
         except (ValueError, KeyError, TypeError, OSError):

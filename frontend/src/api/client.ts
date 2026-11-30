@@ -25,6 +25,7 @@ export type Risk = Fields & {
   stresses?: Fields;
 };
 export type Catalog = {
+  risk_enabled: boolean;
   ports: Port[];
   commodities: Record<string, string>;
   terms: Record<string, { label?: string }>;
@@ -105,7 +106,7 @@ export async function request<T>(
     file
       ? { method: "POST", body: file }
       : body === undefined
-        ? undefined
+        ? (path === "/cases/default" ? { cache: "no-store" } : undefined)
         : {
             method: "POST",
             headers: { "Content-Type": "application/json" },

@@ -26,7 +26,9 @@ Buka [http://127.0.0.1:8000](http://127.0.0.1:8000).
 
 ## Coba kasus
 
-Buka paket contoh `tests/fixtures/fd3_risk_pilog_open_hire.json`, lalu klik **Hitung freight**. Petunjuk sumber data tersedia di [dokumentasi proyek](docs/RENCANA_MIGRASI_FREIGHT_DESK.md).
+Buka paket contoh `tests/fixtures/fd3_bontang_hai_phong.json`, lalu klik **Hitung Freight**.
+
+Untuk belajar modul risiko dan hedging secara lokal, jalankan `$env:FREIGHT_RISK_ENABLED = '1'` di PowerShell sebelum memulai server. Mode demo menyembunyikan modul ini secara default.
 
 Setiap perhitungan yang selesai masuk ke **Riwayat kasus** di browser. Buka hasil lama dari riwayat atau download paket JSON untuk dipindah ke browser lain.
 

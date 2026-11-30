@@ -100,7 +100,7 @@ export function Voyage({
               >
                 <h3>{side === "load" ? "Pemuatan" : "Pembongkaran"}</h3>
                 <div className="grid grid-cols-1 gap-3.5 min-[420px]:grid-cols-2 [&>*]:min-w-0">
-                  {field(`${path}.rate_mt_day`, "Laju penanganan (MT/hari)")}
+                  {field(`${path}.rate_mt_day`, "Kecepatan muat/bongkar (MT/hari)")}
                   {field(`${path}.port_da_usd`, "Port DA (USD)")}
                   <Select
                     label="Laytime terms"
@@ -141,8 +141,22 @@ export function Voyage({
         <div className="mb-3 grid grid-cols-1 gap-3.5 min-[681px]:grid-cols-[repeat(auto-fit,minmax(190px,1fr))] [&>*]:min-w-0">
           {field("fuel.VLSFO.value", "Harga VLSFO (USD/MT)")}
           {field("fuel.LSMGO.value", "Harga LSMGO (USD/MT)")}
-          {field("bunker_delay_days", "Waktu tambahan untuk bunker (hari)")}
+          {field("bunker_delay_days", "Waktu tambahan untuk bunkering (hari)")}
         </div>
+        {caseData.fuel.VLSFO.snapshot_status === "unavailable" ? (
+          <p className="mb-3 text-sm text-pilog-muted">
+            Harga Ship &amp; Bunker Singapore belum tersedia. Isi harga VLSFO dan LSMGO untuk menghitung freight.
+          </p>
+        ) : typeof caseData.fuel.VLSFO.provider === "string" && (
+          <p className="mb-3 text-sm text-pilog-muted">
+            <a className="underline" href="https://shipandbunker.com/prices/apac/sea/sg-sin-singapore" target="_blank" rel="noreferrer">
+              Ship &amp; Bunker Singapore
+            </a>
+            {" · Observasi "}{String(caseData.fuel.VLSFO.source_observed_on)}
+            {caseData.fuel.VLSFO.snapshot_status === "cached" && " · Data tersimpan, pembaruan belum berhasil"}
+            {" · Gunakan quotation pelabuhan pengisian jika tersedia."}
+          </p>
+        )}
         <details>
           <summary>Biaya tambahan</summary>
           {((get("other_costs") ?? []) as Fields[]).map((line, index, rows) => (

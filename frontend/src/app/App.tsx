@@ -188,7 +188,7 @@ export function App() {
               disabled={Boolean(busy)}
               onClick={() => input.current?.click()}
             >
-              <FolderOpen aria-hidden /> Buka paket kasus
+              <FolderOpen aria-hidden /> Buka kasus
             </Button>
             <input
               ref={input}
@@ -249,8 +249,7 @@ export function App() {
         )}
         {fallback && (
           <p className="mt-2 mb-3.5 rounded-md bg-pilog-notice px-3.5 py-2.5">
-            Fearnpulse sedang tidak tersedia. Menggunakan data terakhir yang
-            tersimpan. Tanggal sumber ada di Commercial Brief.
+            Tarif TC Fearnpulse belum berhasil diperbarui. Lihat data dan tanggal sumber yang tersedia di Commercial Brief.
           </p>
         )}
         {catalog && caseData && (
@@ -264,13 +263,13 @@ export function App() {
                 changePort={(side, port) => void changePort(side, port)}
               />
               <Hire caseData={caseData} get={get} edit={edit} edits={edits} />
-              <RiskPanel
+              {catalog.risk_enabled && <RiskPanel
                 value={
                   (get("risk_assessment") ?? undefined) as Risk | undefined
                 }
                 catalog={catalog.risk}
                 change={(value) => edit("risk_assessment", value)}
-              />
+              />}
               <div className="mt-0.5 mb-[18px] flex justify-end">
                 <Button
                   size="lg"
@@ -285,7 +284,7 @@ export function App() {
         )}
         {result && (
           <>
-            <Results evaluation={result} />
+            <Results evaluation={result} riskEnabled={catalog?.risk_enabled === true} />
             <MarketContext market={result.market} />
             {catalog && <SpreadMatrix
               key={activeEntry ?? result.case.case_id}

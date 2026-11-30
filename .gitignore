@@ -29,7 +29,6 @@ htmlcov/
 .streamlit/secrets.toml
 *.log
 docs/*
-!docs/RENCANA_MIGRASI_FREIGHT_DESK.md
 
 # OS/editor files
 .DS_Store
