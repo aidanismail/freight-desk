@@ -6,6 +6,7 @@ from decimal import Decimal, InvalidOperation, ROUND_FLOOR
 from functools import lru_cache
 from os import getenv
 from pathlib import Path
+from re import fullmatch
 from threading import Lock
 from typing import Literal
 
@@ -15,26 +16,30 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from pilog_cfr_dss.application.freight_desk import (
-    apply_fis, default_case, evaluate, export_case, import_case, matrix,
+    apply_fis, case_name, default_case, evaluate, export_case, import_case, matrix,
     override, select_terms, serializable, sync_bunker, sync_fearnpulse, update_route,
 )
+from pilog_cfr_dss.calculations.freight_desk import screen_nominal_vessel
 from pilog_cfr_dss.calculations.port_time import working_windows
-from pilog_cfr_dss.models.freight_desk import COMMODITIES, SCHEMA, TERMS
+from pilog_cfr_dss.models.freight_desk import COMMODITIES, SCHEMA, TERMS, terms_label
 from pilog_cfr_dss.models.risk import AGREEMENTS, BASES, PARTIES, STATUSES, STRESSES, voyage_scope
 from pilog_cfr_dss.reporting.commercial_brief import commercial_brief
+from pilog_cfr_dss.reporting.formatting import input_message
 from pilog_cfr_dss.sources.baltic_profiles import URL as BALTIC_URL, verify_benchmarks
-from pilog_cfr_dss.sources.fertilizer_reports import destination_context
-from pilog_cfr_dss.sources.fearnpulse import fetch_snapshot, latest_saved, save_runtime_snapshot
+from pilog_cfr_dss.sources.fertilizer_reports import market_context
+from pilog_cfr_dss.sources.fearnpulse import fetch_snapshot, latest_saved, save_runtime_snapshot, snapshot_order
 from pilog_cfr_dss.sources.route_distance import port_catalog
-from pilog_cfr_dss.sources.fis import latest_report
+from pilog_cfr_dss.sources.fis import latest_report, refresh_report
 from pilog_cfr_dss.sources.shipandbunker import (
     GRADES, PROVIDER, fetch_prices, market_url, read_prices, route_market, save_prices,
 )
+from pilog_cfr_dss.validation.numbers import number
 
 
 ROOT = Path(__file__).resolve().parents[3]
 LIMIT = 10_000_000
 BUNKER_CACHE_LOCK = Lock()
+FEARNPULSE_CACHE_LOCK = Lock()
 PORT_FIELDS = {"rate_mt_day", "terms", "time_basis", "draft_limit_m", "port_da_usd", "allowance_days",
                "time_margin_percent", "waiting_days", "calendar"}
 PROFILE_FIELDS = {"hire_usd_day", "dwt_mt", "speed_knots", "sea_vlsfo_mt_day", "sea_lsmgo_mt_day",
@@ -94,6 +99,10 @@ class CaseRequest(BaseModel):
     edits: dict = Field(default_factory=dict)
 
 
+class EvaluationRequest(CaseRequest):
+    vessel_class: Literal["auto", "Handysize", "Supramax"] = "auto"
+
+
 class RouteRequest(CaseRequest):
     load: tuple[str, str]
     discharge: tuple[str, str]
@@ -113,6 +122,13 @@ def editable_case(request):
     for path, value in request.edits.items():
         if path == "risk_assessment":
             continue
+        if path == "case_name":
+            name = case_name(value)
+            if name:
+                case["case_name"] = name
+            else:
+                case.pop("case_name", None)
+            continue
         elif path not in FIELDS:
             raise ValueError(f"Input tidak dikenal: {path}.")
         elif path.endswith(".terms"):
@@ -125,7 +141,7 @@ def editable_case(request):
                 if not isinstance(holidays, list) or not all(isinstance(day, str) for day in holidays):
                     raise ValueError("Tanggal libur kalender tidak valid.")
                 value = {**value, "holidays": [day.strip() for day in holidays if day.strip()]}
-            override(case, path, value)
+            override(case, path, value, force=path.endswith(".hire_usd_day"))
     if risk is None:
         case.pop("risk_assessment", None)
     elif isinstance(risk, dict):
@@ -139,10 +155,14 @@ def fearnpulse_snapshot(root):
     runtime = root / "runtime/fearnpulse"
     try:
         snapshot = fetch_snapshot()
-        try:
-            save_runtime_snapshot(snapshot, runtime)
-        except OSError:
-            pass
+        with FEARNPULSE_CACHE_LOCK:
+            cached = latest_saved(root, runtime)
+            if cached and snapshot_order(cached) > snapshot_order(snapshot):
+                return cached, snapshot_order(cached)[0] > snapshot_order(snapshot)[0]
+            try:
+                save_runtime_snapshot(snapshot, runtime)
+            except OSError:
+                pass
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return latest_saved(root, runtime), True
     return snapshot, False
@@ -172,11 +192,24 @@ def bunker_snapshot(root, market):
     return {**snapshot, "market": market, "snapshot_status": "fetched"}
 
 
-def update_bunker_for_route(case, lookup):
+def update_bunker_for_route(case, lookup, *, preserve_previous=False):
     if all(case["sources"].get(f"fuel.{grade}.value", {}).get("status") == "manual_override" for grade in GRADES):
         return
     market, basis = route_market(case["ports"]["load"], case["ports"]["discharge"])
-    sync_bunker(case, {**lookup(market), "basis": basis})
+    snapshot = {**lookup(market), "basis": basis}
+    previous = {}
+    if preserve_previous:
+        previous = {grade: (item, case["sources"].get(f"fuel.{grade}.value"))
+                    for grade, item in case["fuel"].items()
+                    if item.get("market") == market and item.get("value") is not None
+                    and case["sources"].get(f"fuel.{grade}.value", {}).get("status") != "manual_override"
+                    and (snapshot.get("prices", {}).get(grade) is None
+                         or (item.get("source_observed_on") or "") > (snapshot.get("observed_on") or ""))}
+    sync_bunker(case, snapshot)
+    for grade, (item, source) in previous.items():
+        case["fuel"][grade] = {**item, "snapshot_status": "cached"}
+        if source is not None:
+            case["sources"][f"fuel.{grade}.value"] = source
 
 
 def baltic_status():
@@ -185,6 +218,33 @@ def baltic_status():
     except (OSError, ValueError) as error:
         return {"url": BALTIC_URL, "checked_at": datetime.now(timezone.utc).isoformat(),
                 "status": "changed" if str(error).startswith("BALTIC_BENCHMARK_CHANGED") else "unavailable"}
+
+
+def applied_market_prices(case):
+    return (
+        tuple(case["fuel"][grade].get("value") for grade in GRADES),
+        tuple(profile.get("hire_usd_day") for profile in case["profiles"].values()),
+    )
+
+
+def refresh_case_market(case, root):
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        market = pool.submit(fearnpulse_snapshot, root)
+        baltic = pool.submit(baltic_status)
+        hire = pool.submit(refresh_report, root)
+        update_bunker_for_route(case, lambda hub: bunker_snapshot(root, hub), preserve_previous=True)
+        snapshot, fallback = market.result()
+        previous = case.get("market_snapshot", {})
+        if snapshot and snapshot_order(snapshot) >= snapshot_order(previous):
+            sync_fearnpulse(case, snapshot, include_legacy_bunkers=False)
+        elif snapshot and snapshot_order(snapshot)[0] < snapshot_order(previous)[0]:
+            fallback = True
+        fis = hire.result()
+        saved = case.get("hire_snapshot") or {}
+        if fis and fis["observed_on"] >= saved.get("observed_on", ""):
+            apply_fis(case, fis, preserve_replay=True)
+        case["profile_source"]["live_verification"] = baltic.result()
+    return normalize_inputs(case), fallback
 
 
 def create_app(root=ROOT, *, risk_enabled=None):
@@ -197,7 +257,8 @@ def create_app(root=ROOT, *, risk_enabled=None):
     @app.exception_handler(KeyError)
     @app.exception_handler(TypeError)
     def invalid_input(_request, error):
-        return JSONResponse(status_code=422, content={"detail": str(error)})
+        detail = input_message(error) if isinstance(error, ValueError) else "Periksa nilai dan format input."
+        return JSONResponse(status_code=422, content={"detail": detail})
 
     @app.get("/api/v1/health")
     def health():
@@ -206,7 +267,8 @@ def create_app(root=ROOT, *, risk_enabled=None):
     @app.get("/api/v1/catalog")
     def catalog(response: Response):
         response.headers["Cache-Control"] = "no-store"
-        return {"ports": port_list, "commodities": COMMODITIES, "terms": serializable(TERMS),
+        return {"ports": port_list, "commodities": COMMODITIES,
+                "terms": {code: {"label": terms_label(code)} for code in TERMS},
                 "work_windows": {code: {str(i): working_windows(code, i) for i in range(7)} for code in TERMS},
                 "risk_enabled": risk_enabled,
                 "risk": {"agreements": AGREEMENTS, "statuses": STATUSES, "bases": BASES,
@@ -215,17 +277,19 @@ def create_app(root=ROOT, *, risk_enabled=None):
     @app.get("/api/v1/cases/default")
     def new_case(response: Response):
         response.headers["Cache-Control"] = "no-store"
-        with ThreadPoolExecutor(max_workers=3) as pool:
-            market = pool.submit(fearnpulse_snapshot, root)
-            baltic = pool.submit(baltic_status)
-            empty_snapshot = {"tc_rates": {}, "bunkers": {}, "fetched_at": None}
-            case = default_case(root, empty_snapshot, {})
-            update_bunker_for_route(case, lambda hub: bunker_snapshot(root, hub))
-            snapshot, fallback = market.result()
-            sync_fearnpulse(case, snapshot or empty_snapshot, include_legacy_bunkers=False)
-            case["profile_source"]["live_verification"] = baltic.result()
-            normalize_inputs(case)
+        empty_snapshot = {"tc_rates": {}, "bunkers": {}, "fetched_at": None}
+        case, fallback = refresh_case_market(default_case(root, empty_snapshot, {}), root)
         return {"case": serializable(case), "market_fallback": fallback}
+
+    @app.post("/api/v1/cases/refresh-market")
+    def refresh_market(payload: CaseRequest, response: Response):
+        response.headers["Cache-Control"] = "no-store"
+        case = editable_case(payload)
+        prices = applied_market_prices(case)
+        case, fallback = refresh_case_market(case, root)
+        return {"case": serializable(case), "market_fallback": fallback,
+                "prices_changed": prices != applied_market_prices(case),
+                "market": serializable(market_context(case))}
 
     @app.post("/api/v1/cases/route")
     def change_route(payload: RouteRequest):
@@ -241,24 +305,36 @@ def create_app(root=ROOT, *, risk_enabled=None):
                 changed = True
         if changed:
             update_route(case, root)
-            apply_fis(case, latest_report(root) or case.get("hire_snapshot"))
+            snapshot = latest_report(root)
+            saved = case.get("hire_snapshot")
+            saved_date = saved.get("observed_on") if isinstance(saved, dict) else None
+            if isinstance(saved_date, str) and (snapshot is None or saved_date > snapshot["observed_on"]):
+                snapshot = saved
+            apply_fis(case, snapshot)
             update_bunker_for_route(case, lambda market: bunker_snapshot(root, market))
             normalize_inputs(case)
         return {"case": serializable(case)}
 
     @app.post("/api/v1/evaluate")
-    def run(payload: CaseRequest):
+    def run(payload: EvaluationRequest):
         case = editable_case(payload)
         if any(not case["fuel"][grade].get("value") for grade in GRADES):
             raise ValueError("Isi harga VLSFO dan LSMGO sebelum menghitung freight.")
-        result = evaluate(case, include_risk=risk_enabled)
-        snapshot = case["report_snapshot"]
-        destination = case["ports"]["discharge"]["country"]
-        market = {"prices": destination_context(snapshot, case["commodity"], destination),
-                  "voyages": [item for item in snapshot["records"] if item["kind"] == "freight"
-                              and item["product"] in (case["commodity"], "dry_bulk_fertilizer")]}
+        result = evaluate(case, include_risk=risk_enabled, vessel_class=payload.vessel_class)
         return {"case": serializable(result["case"]), "result": serializable(result), "brief": commercial_brief(result),
-                "market": serializable(market), "package_format": SCHEMA}
+                "market": serializable(market_context(case)), "package_format": SCHEMA}
+
+    @app.post("/api/v1/cases/vessel-screen")
+    def vessel_screen(payload: CaseRequest):
+        case = editable_case(payload)
+        try:
+            cargo_mt = number(case.get("cargo_mt"), "muatan nominal")
+            stowage_factor = number(case.get("stowage_factor_m3_mt"), "stowage factor")
+        except ValueError:
+            return None
+        if cargo_mt <= 0 or stowage_factor <= 0:
+            return None
+        return serializable(screen_nominal_vessel(case, cargo_mt))
 
     @app.post("/api/v1/matrix")
     def spread(payload: MatrixRequest):
@@ -306,8 +382,11 @@ def create_app(root=ROOT, *, risk_enabled=None):
         app.mount("/assets", StaticFiles(directory=build / "assets"), name="assets")
 
         @app.get("/", include_in_schema=False)
-        def index():
-            return FileResponse(build / "index.html")
+        @app.get("/{case_id}", include_in_schema=False)
+        def index(case_id: str = ""):
+            if case_id and not fullmatch(r"fd_[0-9a-f]{32}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", case_id):
+                raise HTTPException(404)
+            return FileResponse(build / "index.html", headers={"Cache-Control": "no-cache"})
 
     return app
 

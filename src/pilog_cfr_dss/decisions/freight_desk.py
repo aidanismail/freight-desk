@@ -20,7 +20,12 @@ def recommend(result):
     action = ("Naikkan tarif jual atau ubah biaya/operasi sebelum menawarkan." if negative else
               "Gunakan " + " / ".join(names) + " sebagai dasar penawaran; batasi muatan sesuai kapasitas." if limited else
               "Gunakan " + " / ".join(names) + " sebagai dasar penawaran.")
-    reasons = ["LOWEST_COST_FEASIBLE_NOMINAL"]
+    if result.get("vessel_selection") == "requested" and not negative:
+        action = f"Indikasi freight {names[0]} menjadi acuan biaya untuk penawaran."
+        if limited:
+            action += " Batasi muatan sesuai kapasitas kapal."
+    basis = {"auto": "NOMINAL_CAPACITY_MATCH", "requested": "USER_SELECTED_VESSEL"}
+    reasons = [basis.get(result.get("vessel_selection"), "LOWEST_COST_FEASIBLE_NOMINAL")]
     if limited:
         reasons.append("UPPER_TOLERANCE_NOT_FULLY_FEASIBLE")
     if negative:

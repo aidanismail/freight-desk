@@ -1,12 +1,71 @@
-import type { Assessment, Evaluation } from '../../api/client';
-import { fmt } from '../../lib/number-format';
+import type { Assessment, MarketContext as MarketData } from "../../api/client";
+import { fmt } from "../../lib/number-format";
 
-export function MarketContext({ market }: { market: Evaluation['market'] }) {
-  const table = (title: string, rows: Assessment[]) => <div><h3>{title}</h3>{rows.length === 0 ? <p>Pembanding belum tersedia.</p> :
-    <div className="overflow-x-auto"><table><thead><tr><th>Sumber</th><th>Produk / rute</th><th>Basis</th><th>Rentang USD/MT</th><th>Tanggal</th></tr></thead>
-      <tbody>{rows.map((item, index) => <tr key={index}><td>{item.publisher}</td><td>{item.label}</td><td>{item.basis}</td>
-        <td>{fmt(item.low)} – {fmt(item.high)}</td><td>{item.observation_date}</td></tr>)}</tbody></table></div>}</div>;
-  return <section className="workspace-section"><details><summary>Pembanding pasar</summary>
-    <div className="space-y-4">{table('Harga komoditas', market.prices)}{table('Freight pembanding', market.voyages)}</div>
-  </details></section>;
+function MarketTable({ title, rows, freight = false }: {
+  title: string;
+  rows: Assessment[];
+  freight?: boolean;
+}) {
+  return (
+    <div>
+      <h3>{title}</h3>
+      {rows.length === 0 ? (
+        <p className="text-sm text-pilog-muted">Belum ada pembanding untuk wilayah ini.</p>
+      ) : (
+        <>
+          {freight && rows[0].route_scope === "destination" && (
+            <p className="text-sm text-pilog-muted">Wilayah tujuan sama, asal berbeda.</p>
+          )}
+          <div className="overflow-x-auto">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">{freight ? "Rute laporan" : "Pasar tujuan"}</th>
+                  <th scope="col">{freight ? "Cargo (MT)" : "Basis"}</th>
+                  <th scope="col">{freight ? "Freight (USD/MT)" : "Harga (USD/MT)"}</th>
+                  <th scope="col">Sumber</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((item, index) => (
+                  <tr key={index}>
+                    <td>{item.label}</td>
+                    <td className="whitespace-nowrap">{freight ? fmt(item.cargo_mt, 0) : item.basis}</td>
+                    <td className="whitespace-nowrap">
+                      {fmt(item.low)}{Number(item.low) !== Number(item.high) && " – " + fmt(item.high)}
+                    </td>
+                    <td>
+                      {item.publisher}
+                      <time dateTime={item.observation_date} className="block whitespace-nowrap text-xs text-pilog-muted">
+                        {item.observation_date}
+                      </time>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+export function MarketContext({ market }: { market: MarketData }) {
+  const regionalPrice = market.prices.some((row) => row.basis !== "CFR");
+  return (
+    <section className="workspace-section">
+      <details>
+        <summary>Pembanding pasar</summary>
+        {market.route_filtered ? (
+          <div className="space-y-4">
+            <MarketTable title="Freight pembanding" rows={market.voyages} freight />
+            <MarketTable title={regionalPrice ? "Harga komoditas regional" : "Harga CFR tujuan"} rows={market.prices} />
+          </div>
+        ) : (
+          <p className="text-sm text-pilog-muted">Hitung Freight untuk memperbarui pembanding.</p>
+        )}
+      </details>
+    </section>
+  );
 }

@@ -140,6 +140,10 @@ def fetch_snapshot() -> dict:
     return normalize_payloads(raw, datetime.now(timezone.utc).isoformat(), include_bunkers=False)
 
 
+def snapshot_order(snapshot: dict) -> tuple[str, str]:
+    return (snapshot.get("report_published_at") or "", snapshot.get("fetched_at") or "")
+
+
 def save_runtime_snapshot(snapshot: dict, folder: Path) -> None:
     """Keep fetched data outside source seeds; replace atomically."""
     identifier = snapshot['snapshot_id']
@@ -150,7 +154,7 @@ def save_runtime_snapshot(snapshot: dict, folder: Path) -> None:
     if destination.exists():
         try:
             existing = json.loads(destination.read_text(encoding='utf-8'))
-            if timestamp(existing['fetched_at']) >= timestamp(snapshot['fetched_at']):
+            if snapshot_order(existing) >= snapshot_order(snapshot):
                 return
         except (ValueError, KeyError, TypeError):
             pass
@@ -179,4 +183,4 @@ def latest_saved(root: Path, runtime_folder: Path | None = None) -> dict | None:
             continue
     if not snapshots:
         return None
-    return max(snapshots, key=lambda x: timestamp(x["fetched_at"]))
+    return max(snapshots, key=snapshot_order)

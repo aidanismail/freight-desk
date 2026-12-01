@@ -16,8 +16,13 @@ export function Input({ label, value, change, type = "text", optional }: {
 }) {
   const id = useId();
   const [editing, setEditing] = useState(false);
-  const numeric = type === "number";
+  const [integerDraft, setIntegerDraft] = useState("");
+  const groupedInteger = type === "grouped-integer";
+  const numeric = type === "number" || groupedInteger;
   const raw = typeof value === "string" || typeof value === "number" ? value : "";
+  const displayed = editing && groupedInteger ? integerDraft
+    : numeric && !editing && raw !== "" ? fmt(raw, inputPrecision[label] ?? 2)
+    : raw;
   return (
     <div className="grid min-w-0 content-start gap-1.5">
       <label htmlFor={id}>
@@ -25,14 +30,27 @@ export function Input({ label, value, change, type = "text", optional }: {
       </label>
       <TextInput
         id={id}
-        type={numeric && !editing ? "text" : type}
-        inputMode={numeric ? "decimal" : undefined}
+        type={groupedInteger || (numeric && !editing) ? "text" : type}
+        inputMode={groupedInteger ? "numeric" : numeric ? "decimal" : undefined}
         step={type === "number" ? "any" : undefined}
         className={numeric ? "tabular-nums" : undefined}
-        value={numeric && !editing && raw !== "" ? fmt(raw, inputPrecision[label] ?? 2) : raw}
-        onFocus={numeric ? () => setEditing(true) : undefined}
+        value={displayed}
+        onFocus={numeric ? () => {
+          if (groupedInteger) setIntegerDraft(String(raw));
+          setEditing(true);
+        } : undefined}
         onBlur={numeric ? () => setEditing(false) : undefined}
-        onChange={(event) => change(event.target.value)}
+        onChange={(event) => {
+          const text = event.target.value;
+          if (!groupedInteger) {
+            change(text);
+            return;
+          }
+          setIntegerDraft(text);
+          const integer = text.trim();
+          const valid = /^\d+$|^\d{1,3}(?:\.\d{3})+$|^\d{1,3}(?:,\d{3})+$/.test(integer);
+          change(valid ? integer.replace(/[.,]/g, "") : "");
+        }}
       />
     </div>
   );
@@ -60,19 +78,30 @@ export function Select({ label, options, value, change }: {
   );
 }
 
-type PortSelection = { value: string; change: (value: string) => void } |
+type PickerSelection = { value: string; change: (value: string) => void } |
   { values: string[]; update: (values: string[]) => void };
 
-export function PortPicker({ label, options, ...selection }: PortSelection & {
+type PickerProps = PickerSelection & {
   label: string;
   options: Record<string, string>;
+};
+
+export function PortPicker(props: PickerProps) {
+  return <SearchPicker {...props} placeholder="Pilih pelabuhan"
+    search="Cari pelabuhan atau negara" empty="Pelabuhan tidak ditemukan." />;
+}
+
+export function SearchPicker({ label, options, placeholder, search, empty, ...selection }: PickerProps & {
+  placeholder: string;
+  search: string;
+  empty: string;
 }) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const selected = "values" in selection ? selection.values : [selection.value];
   const caption = "values" in selection
-    ? selected.length === 0 ? "Pilih pelabuhan" : `${selected.length} pelabuhan dipilih`
-    : options[selection.value] ?? "Pilih pelabuhan";
+    ? selected.length === 0 ? placeholder : `${selected.length} pelabuhan dipilih`
+    : options[selection.value] ?? placeholder;
 
   return (
     <div className="grid min-w-0 content-start gap-1.5">
@@ -86,9 +115,9 @@ export function PortPicker({ label, options, ...selection }: PortSelection & {
         </PopoverTrigger>
         <PopoverContent aria-label={label} className="w-(--radix-popover-trigger-width) max-w-[calc(100vw-2rem)]">
           <Command label={`Cari ${label.toLowerCase()}`}>
-            <CommandInput placeholder="Cari pelabuhan atau negara" />
+            <CommandInput placeholder={search} />
             <CommandList>
-              <CommandEmpty className="px-3 py-4 text-center text-pilog-muted">Pelabuhan tidak ditemukan.</CommandEmpty>
+              <CommandEmpty className="px-3 py-4 text-center text-pilog-muted">{empty}</CommandEmpty>
               {Object.entries(options).map(([key, name]) => (
                 <CommandItem key={key} value={key} keywords={[name]} onSelect={() => {
                   if ("values" in selection) {

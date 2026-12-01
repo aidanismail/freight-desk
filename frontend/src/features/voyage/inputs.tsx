@@ -1,6 +1,6 @@
 import type { Case, Catalog, Fields, Port } from "../../api/client";
 import { Plus, Trash2 } from "lucide-react";
-import { Input, PortPicker, Select } from "../../components/fields";
+import { Input, PortPicker, SearchPicker, Select } from "../../components/fields";
 import { Button } from "../../components/ui/button";
 import { Calendar } from "./calendar";
 
@@ -45,11 +45,16 @@ export function Voyage({
   const terms = Object.fromEntries(
     Object.entries(catalog.terms).map(([key, term]) => [key, term.label ?? key])
   );
+  const usesCalendar = ["load", "discharge"].some((side) => get(`ports.${side}.time_basis`) === "calendar");
+  const start = String(get("start_at") ?? "");
+  const startUtc = /(?:Z|[+-]\d{2}:\d{2})$/.test(start) && Number.isFinite(Date.parse(start))
+    ? new Date(start).toISOString().slice(0, 16)
+    : start.slice(0, 16);
   const marketFuel = ["VLSFO", "LSMGO"]
     .filter((grade) => caseData.sources[`fuel.${grade}.value`]?.status !== "manual_override")
     .map((grade) => caseData.fuel[grade])
     .find((fuel) => typeof fuel?.snapshot_status === "string");
-  const marketName = marketFuel?.market ?? (marketFuel?.provider ? "Singapore" : null);
+  const marketName = marketFuel?.market;
   const marketLink = typeof marketFuel?.source_reference === "string" &&
     marketFuel.source_reference.startsWith("https://shipandbunker.com/prices/") ? marketFuel.source_reference : undefined;
   return (
@@ -74,18 +79,13 @@ export function Voyage({
             value={String(get("commodity"))}
             change={(value) => edit("commodity", value)}
           />
-          {field("cargo_mt", "Muatan nominal (MT)")}
+          <Input label="Muatan nominal (MT)" type="grouped-integer" value={get("cargo_mt")}
+            change={(value) => edit("cargo_mt", value || null)} />
           {field("stowage_factor_m3_mt", "Stowage factor (m³/MT)")}
           {field("tolerance_percent", "Toleransi muatan (%)")}
         </div>
-        <div className="grid grid-cols-1 gap-3.5 min-[480px]:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3.5 min-[480px]:grid-cols-2">
           {field("distance_nm", "Jarak laut (NM)")}
-          <Input
-            label="Mulai muat (UTC)"
-            type="datetime-local"
-            value={String(get("start_at") ?? "").slice(0, 16)}
-            change={(value) => edit("start_at", value)}
-          />
           {field("selling_freight_usd_mt", "Tarif jual freight (USD/MT)", true)}
         </div>
         {get("distance_nm") == null && (
@@ -107,18 +107,21 @@ export function Voyage({
               >
                 <h3>{side === "load" ? "Pemuatan" : "Pembongkaran"}</h3>
                 <div className="grid grid-cols-1 gap-3.5 min-[420px]:grid-cols-2 [&>*]:min-w-0">
-                  {field(`${path}.rate_mt_day`, "Kecepatan muat/bongkar (MT/hari)")}
-                  {field(`${path}.port_da_usd`, "Port DA (USD)")}
-                  <Select
+                  {field(`${path}.rate_mt_day`, side === "load" ? "Laju muat (MT/hari)" : "Laju bongkar (MT/hari)")}
+                  {field(`${path}.port_da_usd`, "Biaya pelabuhan (USD)")}
+                  <SearchPicker
                     label="Laytime terms"
                     options={terms}
                     value={String(get(`${path}.terms`))}
                     change={(value) => edit(`${path}.terms`, value)}
+                    placeholder="Pilih laytime terms"
+                    search="Cari kode laytime terms"
+                    empty="Terms tidak ditemukan."
                   />
                   <Select
                     label="Hitung waktu berdasarkan"
                     options={{
-                      factor: "Faktor laytime terms",
+                      factor: "Laytime terms",
                       calendar: "Kalender operasi"
                     }}
                     value={String(get(`${path}.time_basis`))}
@@ -142,6 +145,13 @@ export function Voyage({
             );
           })}
         </div>
+        {usesCalendar && (
+          <div className="max-w-xs">
+            <Input label="Awal jadwal di pelabuhan muat (UTC)" type="datetime-local"
+              value={startUtc}
+              change={(value) => edit("start_at", value)} />
+          </div>
+        )}
       </section>
       <section className="workspace-section">
         <h2 className="font-black">Bunker dan Biaya Tambahan</h2>
@@ -152,17 +162,16 @@ export function Voyage({
         </div>
         {marketFuel?.snapshot_status === "unavailable" ? (
           <p className="mb-3 text-sm text-pilog-muted">
-            Harga bunker {marketName ? `acuan ${marketName} ` : ""}belum tersedia. Isi harga yang kosong untuk menghitung freight.
+            Harga bunker {marketName ? `${marketName} ` : ""}belum tersedia. Isi harga untuk menghitung freight.
           </p>
         ) : marketLink && marketFuel && (
           <p className="mb-3 text-sm text-pilog-muted">
             <a className="underline" href={marketLink} target="_blank" rel="noreferrer">
               Ship &amp; Bunker {String(marketName)}
             </a>
-            {marketFuel.basis === "discharge" ? " · Acuan pasar bongkar" : " · Acuan pasar muat"}
-            {" · Observasi "}{String(marketFuel.source_observed_on)}
-            {marketFuel.snapshot_status === "cached" && " · Data tersimpan, pembaruan belum berhasil"}
-            {" · Gunakan quotation pelabuhan pengisian jika tersedia."}
+            {marketFuel.basis === "discharge" ? " · Pasar bongkar" : " · Pasar muat"}
+            {typeof marketFuel.source_observed_on === "string" && " · " + marketFuel.source_observed_on}
+            {marketFuel.snapshot_status === "cached" && " · Harga terakhir tersedia"}
           </p>
         )}
         <details>

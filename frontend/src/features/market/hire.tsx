@@ -1,11 +1,12 @@
-import type { Case } from "../../api/client";
+import type { Case, VesselClass, VesselScreen } from "../../api/client";
 import { Input } from "../../components/fields";
+import { fmt } from "../../lib/number-format";
 import type { Edit } from "../voyage/inputs";
 
 const PROFILE: [string, string][] = [
   ["dwt_mt", "DWT (MT)"],
   ["summer_draft_m", "Summer draft (m)"],
-  ["grain_m3", "Kapasitas palka (m³)"],
+  ["grain_m3", "Volume palka (m³)"],
   ["tpc_mt_cm", "TPC (MT/cm)"],
   ["speed_knots", "Kecepatan laden (knot)"],
   ["sea_vlsfo_mt_day", "VLSFO saat berlayar (MT/hari)"],
@@ -20,12 +21,16 @@ export function Hire({
   caseData,
   get,
   edit,
-  edits
+  edits,
+  family,
+  screen
 }: {
   caseData: Case;
   get: (path: string) => unknown;
   edit: Edit;
   edits: Record<string, unknown>;
+  family: VesselClass;
+  screen?: VesselScreen;
 }) {
   const field = (path: string, label: string) => (
     <Input
@@ -42,47 +47,34 @@ export function Hire({
       return "Tarif diisi manual";
     if (source?.benchmark_code) {
       const basis = source.scope === "class_average" ? " · Rata-rata kelas" : "";
-      return `FIS · ${source.benchmark_code} · Historis ${source.observed_on}${basis}`;
+      return `FIS · ${source.benchmark_code}${source.observed_on ? " · " + source.observed_on : ""}${basis}`;
     }
     return source?.status === "historical_replay"
       ? "Nilai dari paket historis"
       : "Nilai awal untuk estimasi";
   };
-  const families = Object.keys(caseData.profiles);
+  const hirePath = "hire_usd_day" in caseData.profiles[family]
+    ? `profiles.${family}.hire_usd_day` : "hire_usd_day";
   return (
     <section className="workspace-section">
       <h2 className="font-black">Kapal dan Tarif Sewa</h2>
-      {"hire_usd_day" in caseData.profiles.Handysize ? (
-        <div className="mb-3 grid grid-cols-1 gap-3.5 min-[681px]:grid-cols-2 [&>*]:min-w-0">
-          {families.map((name) => {
-            const path = `profiles.${name}.hire_usd_day`;
-            return (
-              <div className="space-y-1.5" key={name}>
-                {field(path, `${name} (USD/hari)`)}
-                <small className="block">{sourceDescription(path)}</small>
-              </div>
-            );
-          })}
-        </div>
-      ) : (
-        field("hire_usd_day", "Tarif sewa kedua kelas (USD/hari)")
-      )}
+      <div className="mb-3 max-w-sm space-y-1.5">
+        {field(hirePath, `${family} (USD/hari)`)}
+        <small className="block">{sourceDescription(hirePath)}</small>
+      </div>
+      {screen?.status === "FITS" && <p className="mb-3 text-sm text-pilog-muted">
+        Kapasitas muat estimasi {fmt(screen.limit_mt, 0)} MT
+      </p>}
+      {screen?.status === "CAPACITY_FAIL" && <p className="mb-3 text-sm text-pilog-danger" role="status">
+        Muatan melebihi kapasitas kedua kelas. Batas estimasi Supramax {fmt(screen.limit_mt, 0)} MT.
+      </p>}
+      {screen?.status === "INPUT_ERROR" && <p className="mb-3 text-sm text-pilog-danger" role="status">
+        Periksa spesifikasi kapasitas {family} dan batas draft pelabuhan.
+      </p>}
       <details>
         <summary>Spesifikasi dan konsumsi bahan bakar</summary>
-        <div className="grid grid-cols-1 gap-3.5 min-[681px]:grid-cols-2 [&>*]:min-w-0">
-          {families.map((name) => (
-            <div
-              key={name}
-              className="rounded-lg border border-pilog-line bg-pilog-canvas/45 p-3.5 sm:p-4"
-            >
-              <h3>{name}</h3>
-              <div className="grid grid-cols-1 gap-3.5 min-[420px]:grid-cols-2 [&>*]:min-w-0">
-                {PROFILE.map(([key, label]) =>
-                  field(`profiles.${name}.${key}`, label)
-                )}
-              </div>
-            </div>
-          ))}
+        <div className="grid grid-cols-1 gap-3.5 min-[420px]:grid-cols-2 lg:grid-cols-3 [&>*]:min-w-0">
+          {PROFILE.map(([key, label]) => field(`profiles.${family}.${key}`, label))}
         </div>
       </details>
     </section>

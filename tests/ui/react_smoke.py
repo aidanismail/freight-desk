@@ -19,6 +19,8 @@ def main():
     # Smoke tests use the seeded market cache, independent of today's network availability.
     code = """
 import sys
+import json
+from pathlib import Path
 from unittest.mock import patch
 import uvicorn
 sys.path.insert(0, 'src')
@@ -31,7 +33,8 @@ def bunker(market):
     }
     return {"provider": "Ship & Bunker", "url": market_url(market), "observed_on": "2026-11-27",
             "fetched_at": "2026-11-27T09:00:00+00:00", "prices": prices[market]}
-with patch('pilog_cfr_dss.api.main.fetch_snapshot', side_effect=OSError), patch('pilog_cfr_dss.api.main.verify_benchmarks', side_effect=OSError), patch('pilog_cfr_dss.api.main.fetch_prices', side_effect=bunker), patch('pilog_cfr_dss.api.main.read_prices', return_value=None), patch('pilog_cfr_dss.api.main.save_prices'):
+fis = json.loads(Path("data/market_snapshots/fis/tc-rates_2026-10-30.json").read_text(encoding="utf-8"))
+with patch('pilog_cfr_dss.api.main.refresh_report', return_value=fis), patch('pilog_cfr_dss.api.main.latest_report', return_value=fis), patch('pilog_cfr_dss.application.freight_desk.latest_report', return_value=fis), patch('pilog_cfr_dss.api.main.fetch_snapshot', side_effect=OSError), patch('pilog_cfr_dss.api.main.verify_benchmarks', side_effect=OSError), patch('pilog_cfr_dss.api.main.fetch_prices', side_effect=bunker), patch('pilog_cfr_dss.api.main.read_prices', return_value=None), patch('pilog_cfr_dss.api.main.save_prices'):
     uvicorn.run(create_app(risk_enabled=False), host='127.0.0.1', port=int(sys.argv[1]))
 """
     server = subprocess.Popen([sys.executable, "-B", "-c", code, str(port)], cwd=ROOT)
@@ -56,11 +59,47 @@ with patch('pilog_cfr_dss.api.main.fetch_snapshot', side_effect=OSError), patch(
             calculate = page.get_by_role("button", name="Hitung Freight", exact=True)
             expect(calculate).to_be_enabled(timeout=30000)
             history = page.get_by_role("complementary", name="Riwayat kasus")
-            expect(history.get_by_text("Hasil perhitungan freight akan muncul di sini.")).to_be_visible()
+            expect(history.get_by_text("Draf", exact=True)).to_be_visible()
             expect(page.get_by_text("FIS · HS7TC", exact=False)).to_be_visible()
             expect(page.get_by_label("Muatan nominal (MT)", exact=True)).to_have_value("30.000")
             expect(page.get_by_label("Harga VLSFO (USD/MT)", exact=True)).to_have_value("831,5")
             expect(page.get_by_label("Harga LSMGO (USD/MT)", exact=True)).to_have_value("1.090,0")
+            expect(page.get_by_role("textbox", name="Nama kasus")).to_have_count(0)
+            expect(page.get_by_label("Supramax (USD/hari)", exact=True)).not_to_be_visible()
+            expect(page.get_by_label("Awal jadwal di pelabuhan muat (UTC)")).to_have_count(0)
+            expect(page.get_by_text("Fixture kapal", exact=True)).to_have_count(0)
+            page.get_by_role("button", name="Pelabuhan bongkar", exact=True).click()
+            page.get_by_placeholder("Cari pelabuhan atau negara").fill("Zhanjiang")
+            page.get_by_role("option", name="Zhanjiang, China").click()
+            expect(page.get_by_text("FIS · HS5_38", exact=False)).to_be_visible()
+            cargo = page.get_by_label("Muatan nominal (MT)", exact=True)
+            pending_requests = []
+            page.on("request", lambda request: pending_requests.append(request.post_data_json)
+                    if request.url.endswith("/cases/vessel-screen") else None)
+            cargo.focus()
+            cargo.fill("")
+            expect(calculate).to_be_disabled()
+            page.wait_for_timeout(350)  # Wait past the capacity preview debounce.
+            assert pending_requests == []
+            with page.expect_request("**/api/v1/cases/vessel-screen") as refreshed:
+                cargo.fill("45.000")
+                cargo.press("Tab")
+            assert refreshed.value.post_data_json["case"]["cargo_mt"] == "45000"
+            expect(page.get_by_text("FIS · S10", exact=False)).to_be_visible()
+            expect(page.get_by_label("Supramax (USD/hari)", exact=True)).to_have_value("18.047")
+            cargo.focus()
+            cargo.fill("30000")
+            cargo.press("Tab")
+            expect(page.get_by_text("FIS · HS5_38", exact=False)).to_be_visible()
+            page.get_by_role("button", name="Kasus baru").click()
+            expect(page.get_by_text("FIS · HS7TC", exact=False)).to_be_visible()
+            expect(page.get_by_role("banner").get_by_role("button", name="Ubah nama kasus")).to_have_count(0)
+            history.get_by_role("button", name="Ubah nama kasus").click()
+            rename = history.get_by_role("textbox", name="Nama kasus")
+            assert rename.bounding_box()["width"] <= 193
+            rename.fill("Draft Mundra")
+            page.get_by_role("textbox", name="Nama kasus").press("Enter")
+            expect(history.get_by_text("Draft Mundra", exact=True)).to_be_visible()
             distance = page.get_by_label("Jarak laut (NM)", exact=True)
             distance.focus()
             distance.fill("4015.8396")
@@ -69,21 +108,56 @@ with patch('pilog_cfr_dss.api.main.fetch_snapshot', side_effect=OSError), patch(
             with page.expect_request("**/api/v1/evaluate") as calculation:
                 calculate.click()
             assert calculation.value.post_data_json["edits"]["distance_nm"] == "4015.8396"
-            expect(page.get_by_role("heading", name="Hasil freight", exact=True)).to_be_visible()
-            expect(page.get_by_role("heading", name="Handysize", exact=True).first).to_be_visible()
-            expect(page.get_by_role("heading", name="Supramax", exact=True).first).to_be_visible()
-            expect(history.get_by_role("button", name="Buka kasus Bontang → Mundra")).to_be_visible()
+            expect(page.get_by_role("heading", name="Commercial Brief", exact=True)).to_be_visible()
+            card = page.get_by_role("article", name="Ringkasan Commercial Brief")
+            expect(card.get_by_text("Bontang, Indonesia → Mundra, India", exact=True)).to_be_visible()
+            expect(card.get_by_text("Indikasi freight", exact=True)).to_be_visible()
+            expect(card.get_by_text("Basis biaya voyage", exact=True)).to_be_visible()
+            expect(card.get_by_text("4.015 NM", exact=True)).to_be_visible()
+            expect(card.locator("dl").first.locator("dt")).to_have_count(6)
+            expect(card.get_by_text("Quantity", exact=True)).to_be_visible()
+            expect(card.get_by_text("30.000 MT", exact=True)).to_be_visible()
+            expect(card.get_by_text("Rate muat", exact=True)).to_be_visible()
+            expect(card.get_by_text("Rate bongkar", exact=True)).to_be_visible()
+            expect(card.get_by_text("Handysize", exact=True)).to_be_visible()
+            expect(card.get_by_text("Supramax", exact=True)).to_have_count(0)
+            expect(card.get_by_text("Utilisasi ruang palka", exact=False)).to_have_count(0)
+            page.get_by_text("Rincian biaya dan toleransi", exact=True).click()
+            expect(page.get_by_text("Utilisasi ruang palka", exact=False)).to_be_visible()
+            page.get_by_text("Pembanding pasar", exact=True).click()
+            expect(page.get_by_text("Middle East → West Coast India", exact=True)).to_be_visible()
+            expect(page.get_by_role("cell", name="45.000", exact=True)).to_be_visible()
+            expect(page.get_by_text("Wilayah tujuan sama, asal berbeda.", exact=True)).to_be_visible()
+            expect(history.get_by_role("button", name="Buka kasus Draft Mundra")).to_be_visible()
+            vessel = page.get_by_role("combobox", name="Kelas kapal")
+            vessel.press("Space")
+            page.get_by_role("option", name="Supramax", exact=True).click()
+            expect(card.get_by_text("Supramax", exact=True)).to_be_visible()
+            expect(card.get_by_text("Handysize", exact=True)).to_have_count(0)
+            expect(card.get_by_text("Jika memakai", exact=False)).to_have_count(0)
+            expect(history.get_by_role("listitem")).to_have_count(1)
+            page.get_by_role("button", name="Ubah nama kasus").click()
+            page.get_by_role("textbox", name="Nama kasus", exact=True).fill("Penawaran Mundra")
+            page.get_by_role("button", name="Simpan nama").click()
+            expect(history.get_by_role("button", name="Buka kasus Penawaran Mundra")).to_be_visible()
             page.get_by_role("button", name="Pelabuhan bongkar", exact=True).click()
             page.get_by_placeholder("Cari pelabuhan atau negara").fill("Hai Phong")
             page.get_by_role("option", name="Hai Phong, Vietnam").click()
             expect(page.get_by_text("FIS · Handysize Pacific 3TC", exact=False)).to_be_visible()
+            expect(history.get_by_text("Draf", exact=True)).to_be_visible()
+            expect(history.get_by_role("button", name="Download kasus Penawaran Mundra")).to_have_count(0)
+            page.get_by_role("button", name="Laytime terms").first.click()
+            page.get_by_placeholder("Cari kode laytime terms").fill("THEX3")
+            page.get_by_role("option", name="THEX3", exact=False).click()
             page.get_by_role("combobox", name="Hitung waktu berdasarkan").first.press("Space")
             page.get_by_role("option", name="Kalender operasi").press("Enter")
+            expect(page.get_by_label("Awal jadwal di pelabuhan muat (UTC)")).to_be_visible()
             page.get_by_text("Jam kerja mingguan", exact=True).click()
             page.get_by_role("checkbox", name="Atur jam kerja per hari").check()
-            page.get_by_role("button", name="Tambah interval Senin", exact=True).click()
-            page.get_by_role("button", name="Hapus interval Senin 2", exact=True).click()
-            expect(page.get_by_role("button", name="Hapus interval Senin 2", exact=True)).to_have_count(0)
+            expect(page.get_by_role("button", name="Tambah interval Senin", exact=True)).to_be_disabled()
+            page.get_by_role("button", name="Tambah interval Jumat", exact=True).click()
+            page.get_by_role("button", name="Hapus interval Jumat 1", exact=True).click()
+            expect(page.get_by_role("button", name="Hapus interval Jumat 1", exact=True)).to_have_count(0)
             page.get_by_text("Biaya tambahan", exact=True).click()
             page.get_by_role("button", name="Tambah biaya", exact=True).click()
             remove_cost = page.get_by_role("button", name="Hapus biaya Biaya lain", exact=True)
@@ -98,10 +172,21 @@ with patch('pilog_cfr_dss.api.main.fetch_snapshot', side_effect=OSError), patch(
             expect(page.get_by_role("checkbox", name="Analisis risiko dan mitigasi")).to_have_count(0)
             calculate.click()
             expect(page.get_by_role("heading", name="Commercial Brief", exact=True)).to_be_visible()
+            expect(card.get_by_text("Surplus / defisit", exact=True)).to_be_visible()
+            expect(card.get_by_text("29.688 MT", exact=True)).to_be_visible()
+            expect(card.get_by_text("Muatan maksimum 31.320 MT melebihi kapasitas sebesar 1.631,20 MT.", exact=True)).to_be_visible()
+            page.get_by_text("Analisis komersial", exact=True).click()
+            expect(page.get_by_role("heading", name="Dampak tarif jual", exact=True)).to_be_visible()
+            page.get_by_text("Analisis komersial", exact=True).click()
+            page.get_by_text("Sumber dan waktu", exact=True).click()
+            expect(page.get_by_text("Fearnpulse terakhir diambil:", exact=False)).to_be_visible()
+            page.get_by_text("Sumber dan waktu", exact=True).click()
             with page.expect_download() as dl:
                 page.get_by_role("button", name="Download brief", exact=True).click()
             brief = dl.value.path().read_text(encoding="utf-8")
             assert brief.count("\n## ") == 5
+            assert "Bontang, Indonesia → Hai Phong, Vietnam" in brief
+            assert "Indikasi freight (USD/MT)" in brief
             assert "Kajian beli FFA" not in brief
             with page.expect_download() as bundle:
                 page.get_by_role("button", name="Download kasus", exact=True).click()
@@ -118,11 +203,40 @@ with patch('pilog_cfr_dss.api.main.fetch_snapshot', side_effect=OSError), patch(
             expect(matrix.get_by_role("button", name="Hapus Mundra, India")).to_have_count(0)
             expect(history.get_by_role("listitem")).to_have_count(2)
             expect(history.get_by_role("listitem").first).to_contain_text("Bontang → Hai Phong")
-            with page.expect_response("**/api/v1/cases/default") as refreshed:
+            saved_url = page.url
+            assert saved_url.startswith(base_url + "/fd_")
+            reload_requests = []
+            page.on("request", lambda request: reload_requests.append(request.url))
+            with page.expect_response("**/api/v1/cases/refresh-market") as refreshed:
                 page.reload()
             assert refreshed.value.headers["cache-control"] == "no-store"
             expect(calculate).to_be_enabled(timeout=30000)
+            assert page.url == saved_url
+            assert not any(url.endswith(("/cases/default", "/evaluate")) for url in reload_requests)
+            expect(card.get_by_text("Surplus / defisit", exact=True)).to_be_visible()
+            expect(page.get_by_role("button", name="Pelabuhan bongkar", exact=True)).to_contain_text("Hai Phong")
             expect(history.get_by_role("listitem")).to_have_count(2)
+            def simulate_new_market_price(route):
+                response = route.fetch()
+                payload = response.json()
+                payload["prices_changed"] = True
+                route.fulfill(response=response, json=payload)
+
+            page.route("**/api/v1/cases/refresh-market", simulate_new_market_price, times=1)
+            with page.expect_response("**/api/v1/cases/refresh-market"):
+                page.reload()
+            expect(calculate).to_be_enabled(timeout=30000)
+            expect(page.get_by_text("Tarif pasar berubah.", exact=False)).to_be_visible()
+            expect(card).to_have_count(0)
+            expect(history.get_by_role("listitem")).to_have_count(2)
+            calculate.click()
+            expect(calculate).to_be_enabled(timeout=30000)
+            assert page.url == saved_url
+            expect(history.get_by_role("listitem")).to_have_count(2)
+            page.get_by_role("button", name="Kasus baru").click()
+            expect(calculate).to_be_enabled(timeout=30000)
+            draft_url = page.url
+            assert draft_url != saved_url
             page.get_by_role("button", name="Pelabuhan muat", exact=True).click()
             page.get_by_placeholder("Cari pelabuhan atau negara").fill("Barranquilla")
             page.get_by_role("option", name="Barranquilla, Colombia").click()
@@ -134,21 +248,37 @@ with patch('pilog_cfr_dss.api.main.fetch_snapshot', side_effect=OSError), patch(
             page.get_by_role("option", name="Jorf Lasfar, Morocco").click()
             expect(page.get_by_text("FIS · Handysize Atlantic 4TC", exact=False)).to_be_visible(timeout=15000)
             expect(page.get_by_label("Handysize (USD/hari)", exact=True)).to_have_value("18.430")
+            cargo.focus()
+            cargo.fill("32500")
+            cargo.press("Tab")
+            expect(cargo).to_have_value("32.500")
+            with page.expect_response("**/api/v1/cases/refresh-market") as refreshed:
+                page.reload()
+            assert refreshed.value.ok
+            expect(calculate).to_be_enabled(timeout=30000)
+            assert page.url == draft_url
+            expect(cargo).to_have_value("32.500")
+            expect(page.get_by_role("button", name="Pelabuhan bongkar", exact=True)).to_contain_text("Jorf Lasfar")
+            expect(page.get_by_label("Harga VLSFO (USD/MT)", exact=True)).to_have_value("734,5")
+            expect(history.get_by_role("listitem")).to_have_count(3)
+            expect(history.get_by_text("Draf", exact=True)).to_be_visible()
             page.route("**/api/v1/evaluate", lambda route: route.abort())
             history.get_by_role("button", name="Buka kasus Bontang → Hai Phong").click()
             expect(page.get_by_role("button", name="Download brief", exact=True)).to_be_visible()
+            assert page.url == saved_url
             expect(page.get_by_text("Kajian beli FFA.", exact=True)).to_have_count(0)
             page.set_viewport_size({"width": 390, "height": 844})
             history.get_by_role("button", name="Riwayat kasus").click()
             page.route("**/api/v1/cases/export", lambda route: route.abort())
             with page.expect_download() as saved:
-                history.get_by_role("button", name="Download kasus Bontang → Mundra").click()
+                history.get_by_role("button", name="Download kasus Penawaran Mundra").click()
             page.locator('input[type="file"]').set_input_files(str(saved.value.path()))
             expect(page.get_by_role("button", name="Pelabuhan bongkar", exact=True)).to_contain_text("Mundra, India")
             expect(page.get_by_label("Jarak laut (NM)", exact=True)).to_have_value("4.015")
+            expect(history.get_by_role("listitem").first.get_by_text("Penawaran Mundra", exact=True)).to_be_visible()
             page.once("dialog", lambda dialog: dialog.accept())
             history.get_by_role("button", name="Hapus riwayat Bontang → Hai Phong").click()
-            expect(history.get_by_role("listitem")).to_have_count(1)
+            expect(history.get_by_role("listitem")).to_have_count(2)
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
             assert not errors, errors
             browser.close()

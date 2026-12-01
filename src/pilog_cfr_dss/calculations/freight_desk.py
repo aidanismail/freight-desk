@@ -30,10 +30,26 @@ def _activity(name, days, hire_rate, vlsfo_rate, lsmgo_rate, prices, port_da=ZER
             "total_usd": hire + fuel + port_da + extra}
 
 
+def cargo_capacity(case, profile, quantity):
+    return bulk_capacity(profile, quantity, number(case["stowage_factor_m3_mt"], "SF"),
+                         [case["ports"][side]["draft_limit_m"] for side in ("load", "discharge")])
+
+
+def screen_nominal_vessel(case, quantity):
+    for family in ("Handysize", "Supramax"):
+        try:
+            capacity = cargo_capacity(case, case["profiles"][family], quantity)
+        except (ValueError, KeyError, TypeError):
+            # An invalid Handysize profile is not proof that a larger ship is necessary.
+            return {"vessel_class": family, "status": "INPUT_ERROR"}
+        if capacity["feasible"]:
+            return {"vessel_class": family, "status": "FITS", "limit_mt": capacity["limit_mt"]}
+    return {"vessel_class": "Supramax", "status": "CAPACITY_FAIL", "limit_mt": capacity["limit_mt"]}
+
+
 def _scenario(case, family, profile, quantity, prices):
     load, discharge = case["ports"]["load"], case["ports"]["discharge"]
-    cap = bulk_capacity(profile, quantity, number(case["stowage_factor_m3_mt"], "SF"),
-                        [load["draft_limit_m"], discharge["draft_limit_m"]])
+    cap = cargo_capacity(case, profile, quantity)
     result = {"vessel_class": family, "cargo_mt": quantity, "capacity": cap,
               "feasible": cap["feasible"], "ledger": [], "status": "CAPACITY_FAIL" if not cap["feasible"] else "CALCULATED"}
     if not cap["feasible"]:
@@ -111,7 +127,7 @@ def _scenario(case, family, profile, quantity, prices):
     return result
 
 
-def calculate(case):
+def calculate(case, *, vessel_class=None):
     if (not isinstance(case, dict) or not isinstance(case.get("ports"), dict)
             or set(case["ports"]) != {"load", "discharge"}
             or not all(isinstance(port, dict) for port in case["ports"].values())
@@ -135,13 +151,13 @@ def calculate(case):
         raise ValueError("LEGACY_CLASS_HIRE_NOT_SUPPORTED")
     if case.get("commission_fraction") != "0":
         raise ValueError("COMMISSION_MUST_BE_ZERO")
-    if number(case["distance_nm"], "distance_nm") <= 0:
-        raise ValueError("INVALID_DISTANCE")
     if not case["ports"]["load"]["name"] or not case["ports"]["discharge"]["name"]:
         raise ValueError("PORT_REQUIRED")
     if (case["ports"]["load"]["name"], case["ports"]["load"]["country"]) == (
             case["ports"]["discharge"]["name"], case["ports"]["discharge"]["country"]):
         raise ValueError("SAME_PORT")
+    if number(case["distance_nm"], "distance_nm") <= 0:
+        raise ValueError("INVALID_DISTANCE")
     timestamp(case["start_at"])
     for port in case["ports"].values():
         if not isinstance(port.get("name"), str) or not isinstance(port.get("country"), str):
@@ -160,8 +176,11 @@ def calculate(case):
         context.prec = 40
         qs = quantities(case["cargo_mt"], case["tolerance_percent"])
         prices = {key: number(case["fuel"][key]["value"], key, ZERO) for key in ("VLSFO", "LSMGO")}
+        selected = screen_nominal_vessel(case, qs["nominal"])["vessel_class"] if vessel_class == "auto" else vessel_class
+        families = (selected,) if selected is not None else case["profiles"]
         results = {}
-        for family, profile in case["profiles"].items():
+        for family in families:
+            profile = case["profiles"][family]
             results[family] = {}
             for label, quantity in qs.items():
                 try:
@@ -169,7 +188,11 @@ def calculate(case):
                 except (ValueError, KeyError, TypeError) as error:
                     results[family][label] = {"vessel_class": family, "cargo_mt": quantity,
                         "feasible": False, "status": "INPUT_ERROR", "error": str(error), "ledger": []}
-        return {"formula_version": case["formula_version"], "quantities": qs, "classes": results}
+        result = {"formula_version": case["formula_version"], "quantities": qs, "classes": results}
+        if selected is not None:
+            result["vessel_class"] = selected
+            result["vessel_selection"] = "auto" if vessel_class == "auto" else "requested"
+        return result
 
 
 def freight_delta(value, base):
