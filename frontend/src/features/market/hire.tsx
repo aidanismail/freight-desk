@@ -1,6 +1,7 @@
 import type { Case, VesselClass, VesselScreen } from "../../api/client";
 import { Input } from "../../components/fields";
 import { fmt } from "../../lib/number-format";
+import { cn } from "../../lib/utils";
 import type { Edit } from "../voyage/inputs";
 
 const PROFILE: [string, string][] = [
@@ -58,7 +59,10 @@ export function Hire({
   return (
     <section className="workspace-section">
       <h2 className="font-black">Kapal dan Tarif Sewa</h2>
-      <div className="mb-3 max-w-sm space-y-1.5">
+      <div className={cn(
+        "mb-3 max-w-sm space-y-1.5",
+        screen?.status === "FITS" && "[&_label]:text-lg [&_label]:font-bold [&_label]:text-pilog-primary"
+      )}>
         {field(hirePath, `${family} (USD/hari)`)}
         <small className="block">{sourceDescription(hirePath)}</small>
       </div>

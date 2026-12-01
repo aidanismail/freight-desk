@@ -37,7 +37,7 @@ export function SpreadMatrix({ caseData, catalog, family }: { caseData: Case; ca
   }, [opened, caseData, origins, destinations, family, basis, overrides]);
   const options = portOptions([...catalog.ports, casePort(caseData, 'load'), casePort(caseData, 'discharge')]);
   return <section className="workspace-section"><details onToggle={event => setOpened(event.currentTarget.open)}><summary>Spread Matrix</summary>
-    <p className="mb-4 text-sm text-pilog-muted">Pelabuhan tambahan memakai laju, biaya, dan laytime terms dari kasus ini. Isi batas draft tiap pelabuhan jika tersedia.</p>
+    <p className="mb-4 text-sm text-pilog-muted">Pelabuhan tambahan memakai kapasitas harian, biaya, dan laytime terms dari kasus ini. Isi batas draft tiap pelabuhan jika tersedia.</p>
     <div className="mb-3 grid grid-cols-1 gap-3.5 min-[681px]:grid-cols-2">
       <PortPicker label="Pelabuhan muat" options={options} values={origins} update={setOrigins} />
       <PortPicker label="Pelabuhan bongkar" options={options} values={destinations} update={setDestinations} />
@@ -52,7 +52,8 @@ export function SpreadMatrix({ caseData, catalog, family }: { caseData: Case; ca
         const key = JSON.stringify(port);
         const update = (name: string, value: unknown) => setOverrides(old => ({ ...old, [key]: { ...old[key], [name]: value } }));
         return <div key={key}><h3>{side === 'load' ? 'Muat' : 'Bongkar'} · {name}, {country}</h3><div className="mb-3 grid grid-cols-1 gap-3.5 min-[681px]:grid-cols-[repeat(auto-fit,minmax(190px,1fr))] [&>*]:min-w-0">
-          {([['rate_mt_day', 'Kecepatan muat/bongkar (MT/hari)'], ['port_da_usd', 'Port DA (USD)'], ['draft_limit_m', 'Batas draft (m)'],
+          {([['rate_mt_day', side === 'load' ? 'Kapasitas muat harian (MT/hari)' : 'Kapasitas bongkar harian (MT/hari)'],
+            ['port_da_usd', 'Biaya pelabuhan (USD)'], ['draft_limit_m', 'Batas draft (m)'],
             ['time_margin_percent', 'Margin waktu (%)']] as const).map(([name, label]) => <Input key={name} label={label} type="number"
               value={overrides[key]?.[name] ?? (name === 'draft_limit_m' ? null : caseData.ports[side][name])}
               change={value => update(name, value || null)} />)}

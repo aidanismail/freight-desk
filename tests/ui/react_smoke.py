@@ -62,9 +62,29 @@ with patch('pilog_cfr_dss.api.main.refresh_report', return_value=fis), patch('pi
             expect(history.get_by_text("Draf", exact=True)).to_be_visible()
             expect(page.get_by_text("FIS · HS7TC", exact=False)).to_be_visible()
             expect(page.get_by_label("Muatan nominal (MT)", exact=True)).to_have_value("30.000")
+            expect(page.get_by_label("Kapasitas muat harian (MT/hari)", exact=True)).to_have_value("5.000")
+            expect(page.get_by_label("Kapasitas bongkar harian (MT/hari)", exact=True)).to_have_value("5.000")
+            port_costs = page.get_by_label("Biaya pelabuhan (USD)", exact=True)
+            expect(port_costs.nth(0)).to_have_value("100.000")
+            expect(port_costs.nth(1)).to_have_value("100.000")
+            specifications = page.get_by_text("Spesifikasi dan konsumsi bahan bakar", exact=True)
+            specifications.click()
+            expect(page.get_by_label("Volume palka (m³)", exact=True)).to_have_value("47.125")
+            for label, value in (
+                ("Summer draft (m)", "10,5"),
+                ("TPC (MT/cm)", "49,0"),
+                ("VLSFO saat berlayar (MT/hari)", "18,0"),
+                ("LSMGO saat berlayar (MT/hari)", "0,1"),
+                ("VLSFO di pelabuhan (MT/hari)", "0,0"),
+                ("LSMGO di pelabuhan (MT/hari)", "2,8"),
+                ("Alokasi berat bunker (MT)", "1.700,0"),
+            ):
+                expect(page.get_by_label(label, exact=True)).to_have_value(value)
+            specifications.click()
             expect(page.get_by_label("Harga VLSFO (USD/MT)", exact=True)).to_have_value("831,5")
             expect(page.get_by_label("Harga LSMGO (USD/MT)", exact=True)).to_have_value("1.090,0")
             expect(page.get_by_role("textbox", name="Nama kasus")).to_have_count(0)
+            expect(page.get_by_text("Handysize (USD/hari)", exact=True)).to_have_css("font-weight", "700")
             expect(page.get_by_label("Supramax (USD/hari)", exact=True)).not_to_be_visible()
             expect(page.get_by_label("Awal jadwal di pelabuhan muat (UTC)")).to_have_count(0)
             expect(page.get_by_text("Fixture kapal", exact=True)).to_have_count(0)
@@ -87,6 +107,7 @@ with patch('pilog_cfr_dss.api.main.refresh_report', return_value=fis), patch('pi
             assert refreshed.value.post_data_json["case"]["cargo_mt"] == "45000"
             expect(page.get_by_text("FIS · S10", exact=False)).to_be_visible()
             expect(page.get_by_label("Supramax (USD/hari)", exact=True)).to_have_value("18.047")
+            expect(page.get_by_text("Supramax (USD/hari)", exact=True)).to_have_css("font-weight", "700")
             cargo.focus()
             cargo.fill("30000")
             cargo.press("Tab")
@@ -117,8 +138,8 @@ with patch('pilog_cfr_dss.api.main.refresh_report', return_value=fis), patch('pi
             expect(card.locator("dl").first.locator("dt")).to_have_count(6)
             expect(card.get_by_text("Quantity", exact=True)).to_be_visible()
             expect(card.get_by_text("30.000 MT", exact=True)).to_be_visible()
-            expect(card.get_by_text("Rate muat", exact=True)).to_be_visible()
-            expect(card.get_by_text("Rate bongkar", exact=True)).to_be_visible()
+            expect(card.get_by_text("Kapasitas muat harian", exact=True)).to_be_visible()
+            expect(card.get_by_text("Kapasitas bongkar harian", exact=True)).to_be_visible()
             expect(card.get_by_text("Handysize", exact=True)).to_be_visible()
             expect(card.get_by_text("Supramax", exact=True)).to_have_count(0)
             expect(card.get_by_text("Utilisasi ruang palka", exact=False)).to_have_count(0)
