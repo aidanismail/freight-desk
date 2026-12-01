@@ -7,7 +7,7 @@ INPUT_MESSAGES = {
     "SAME_PORT": "Pilih pelabuhan muat dan bongkar yang berbeda.",
     "INVALID_DISTANCE": "Isi jarak laut lebih dari 0 NM.",
     "INVALID_CARGO_OR_TOLERANCE": "Isi muatan lebih dari 0 MT dan toleransi dari 0 sampai kurang dari 100%.",
-    "INVALID_PORT_TERMS_OR_RATE": "Periksa laytime terms dan isi laju muat serta bongkar lebih dari 0 MT/hari.",
+    "INVALID_PORT_TERMS_OR_RATE": "Periksa laytime terms dan isi kapasitas muat serta bongkar lebih dari 0 MT/hari.",
     "INVALID_BULK_CAPACITY": "Periksa DWT, volume palka, dan berat yang dialokasikan untuk bunker serta perlengkapan kapal.",
     "INVALID_DRAFT_SCREEN": "Periksa batas draft pelabuhan, summer draft, dan TPC.",
     "INVALID_DISTANCE_OR_SPEED": "Isi jarak laut dan kecepatan kapal lebih dari nol.",
@@ -17,7 +17,7 @@ INPUT_MESSAGES = {
 }
 FIELD_LABELS = {
     "cargo_mt": "muatan", "tolerance_percent": "toleransi muatan", "distance_nm": "jarak laut",
-    "handling_rate": "laju muat dan bongkar", "SF": "stowage factor", "grain_m3": "volume palka",
+    "handling_rate": "kapasitas muat dan bongkar harian", "SF": "stowage factor", "grain_m3": "volume palka",
     "speed_knots": "kecepatan kapal", "hire_usd_day": "tarif sewa kapal",
     "selling_freight_usd_mt": "tarif jual freight", "time_margin_percent": "margin waktu",
 }

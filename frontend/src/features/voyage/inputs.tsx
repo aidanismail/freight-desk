@@ -107,7 +107,7 @@ export function Voyage({
               >
                 <h3>{side === "load" ? "Pemuatan" : "Pembongkaran"}</h3>
                 <div className="grid grid-cols-1 gap-3.5 min-[420px]:grid-cols-2 [&>*]:min-w-0">
-                  {field(`${path}.rate_mt_day`, side === "load" ? "Laju muat (MT/hari)" : "Laju bongkar (MT/hari)")}
+                  {field(`${path}.rate_mt_day`, side === "load" ? "Kapasitas muat harian (MT/hari)" : "Kapasitas bongkar harian (MT/hari)")}
                   {field(`${path}.port_da_usd`, "Biaya pelabuhan (USD)")}
                   <SearchPicker
                     label="Laytime terms"

@@ -19,7 +19,7 @@ const activities = [
   ["days", "Hari"],
   ["hire_usd", "Hire (USD)"],
   ["bunker_usd", "Bunker (USD)"],
-  ["port_da_usd", "Port DA (USD)"],
+  ["port_da_usd", "Biaya pelabuhan (USD)"],
   ["total_usd", "Total (USD)"]
 ];
 const quantities: Record<string, string> = {
@@ -61,8 +61,8 @@ function FreightCard({
   const details = [
     ["Kelas kapal", family],
     ["Quantity", fmt(row.cargo_mt, 0) + " MT"],
-    ["Rate muat", operationLabel(load, catalog)],
-    ["Rate bongkar", operationLabel(discharge, catalog)],
+    ["Kapasitas muat harian", operationLabel(load, catalog)],
+    ["Kapasitas bongkar harian", operationLabel(discharge, catalog)],
     ["Durasi voyage", row.feasible ? fmt(row.days) + " hari" : "—"],
     [
       "Kapasitas muat estimasi",
@@ -190,7 +190,7 @@ function FreightDetails({ rows }: { rows: Record<string, Row> }) {
               <tr key={i}>
                 <td>{String(line.activity)}</td>
                 {activities.map(([key]) => (
-                  <td key={key}>{fmt(line[key])}</td>
+                  <td key={key}>{fmt(line[key], key === "port_da_usd" ? 0 : 2)}</td>
                 ))}
               </tr>
             ))}
