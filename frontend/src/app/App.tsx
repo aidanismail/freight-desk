@@ -5,11 +5,15 @@ import {
   download,
   request,
   type Case,
+  type CasePackage,
   type Catalog,
   type Evaluation,
   type Fields,
+  type MarketContext as MarketData,
   type Port,
-  type Risk
+  type Risk,
+  type VesselClass,
+  type VesselScreen
 } from "../api/client";
 import { casePort, Voyage } from "../features/voyage/inputs";
 import { Hire } from "../features/market/hire";
@@ -18,8 +22,28 @@ import { RiskPanel } from "../features/risk/panel";
 import { Results } from "../features/commercial-brief/results";
 import { SpreadMatrix } from "../features/spread-matrix/matrix";
 import { CaseHistory } from "../features/case-history/sidebar";
-import { historyPrefix, readHistory, removeCalculation, storeCalculation, type HistoryEntry } from "../features/case-history/storage";
+import {
+  caseFilename,
+  historyPrefix,
+  readDraft,
+  readHistory,
+  removeCalculation,
+  storeCalculation,
+  storeDraft,
+  type HistoryEntry
+} from "../features/case-history/storage";
 import logo from "../assets/pilog.png";
+
+const capacityFields = [
+  "dwt_mt",
+  "grain_m3",
+  "summer_draft_m",
+  "tpc_mt_cm",
+  "bunkers_allowance_mt",
+  "constants_allowance_mt"
+];
+
+type CaseResponse = { case: Case; market_fallback: boolean };
 
 export function App() {
   const [catalog, setCatalog] = useState<Catalog>();
@@ -29,47 +53,163 @@ export function App() {
   const [busy, setBusy] = useState("Memuat Freight Desk…");
   const [error, setError] = useState("");
   const [fallback, setFallback] = useState(false);
+  const [marketChanged, setMarketChanged] = useState(false);
   const [history, setHistory] = useState(readHistory);
   const [activeEntry, setActiveEntry] = useState<string>();
   const [historyError, setHistoryError] = useState("");
+  const [vesselPreview, setVesselPreview] = useState<{
+    input: string;
+    screen?: VesselScreen;
+  }>();
   const input = useRef<HTMLInputElement>(null);
+  const currentEntry = history.find((entry) => entry.id === activeEntry);
 
-  function reset(next: Case) {
+  function reset(next: Case | undefined, changes: Fields = {}) {
     setCase(next);
-    setEdits({});
+    setEdits(changes);
     setResult(undefined);
-    setActiveEntry(undefined);
+    setMarketChanged(false);
     setHistoryError("");
+  }
+  function navigate(id: string | undefined, replace = false) {
+    const path = id ? "/" + id : "/";
+    if (window.location.pathname !== path) {
+      if (replace) window.history.replaceState(null, "", path);
+      else window.history.pushState(null, "", path);
+    }
+    setActiveEntry(id);
   }
   async function run(label: string, action: () => Promise<void>) {
     setBusy(label);
     setError("");
     try {
       await action();
+      return true;
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Terjadi kesalahan.");
+      return false;
     } finally {
       setBusy("");
     }
   }
-  async function newCase() {
-    const response = await request<{ case: Case; market_fallback: boolean }>(
-      "/cases/default"
-    );
+  async function newCase(replace = false) {
+    const response = await request<CaseResponse>("/cases/default");
     reset(response.case);
+    navigate(response.case.case_id, replace);
     setFallback(response.market_fallback);
+  }
+  async function restoreCase() {
+    const id = window.location.pathname.slice(1);
+    if (!id) {
+      await newCase(true);
+      return;
+    }
+    const draft = readDraft(id);
+    const saved = readHistory().find((entry) => entry.id === id)?.evaluation;
+    const data = draft?.case ?? saved?.case;
+    if (!data) {
+      throw new Error("Kasus ini tidak tersimpan di browser ini. Buat kasus baru atau buka paket kasus.");
+    }
+    const previousResult = draft?.resultVisible !== false ? saved : undefined;
+    reset(data, draft?.edits);
+    navigate(id);
+    setResult(previousResult);
+    setMarketChanged(Boolean(draft?.marketChanged));
+    const refresh = await request<CaseResponse & { prices_changed: boolean; market: MarketData }>(
+      "/cases/refresh-market", { case: data }
+    );
+    setCase(refresh.case);
+    setFallback(refresh.market_fallback);
+    if (refresh.prices_changed && previousResult) {
+      setResult(undefined);
+      setMarketChanged(true);
+    } else if (previousResult && refresh.market) {
+      setResult({ ...previousResult, market: refresh.market });
+    }
   }
   useEffect(() => {
     void run("Memuat Freight Desk…", async () => {
       await Promise.all([
         request<Catalog>("/catalog").then(setCatalog),
-        newCase()
+        restoreCase()
       ]);
     });
+    function followHistory() {
+      window.location.reload();
+    }
+    window.addEventListener("popstate", followHistory);
+    return () => window.removeEventListener("popstate", followHistory);
   }, []);
   useEffect(() => {
+    if (!activeEntry || !caseData) return;
+    try {
+      storeDraft(activeEntry, {
+        case: caseData, edits, resultVisible: Boolean(result), marketChanged
+      });
+    } catch {
+      setHistoryError("Perubahan gagal disimpan di browser. Gunakan Download kasus untuk menyimpan paket ini.");
+    }
+  }, [activeEntry, caseData, edits, result, marketChanged]);
+  const cargo = get("cargo_mt");
+  const stowageFactor = get("stowage_factor_m3_mt");
+  const cargoReady = Number.isFinite(Number(cargo)) && Number(cargo) >= 1;
+  const stowageReady =
+    Number.isFinite(Number(stowageFactor)) && Number(stowageFactor) > 0;
+  const capacityInput =
+    caseData && cargoReady && stowageReady
+      ? JSON.stringify({
+          case: {
+            sources: {},
+            cargo_mt: cargo,
+            stowage_factor_m3_mt: stowageFactor,
+            ports: Object.fromEntries(
+              ["load", "discharge"].map((side) => [
+                side,
+                { draft_limit_m: get(`ports.${side}.draft_limit_m`) }
+              ])
+            ),
+            profiles: Object.fromEntries(
+              ["Handysize", "Supramax"].map((family) => [
+                family,
+                Object.fromEntries(
+                  capacityFields.map((field) => [
+                    field,
+                    get(`profiles.${family}.${field}`)
+                  ])
+                )
+              ])
+            )
+          }
+        })
+      : undefined;
+  useEffect(() => {
+    if (!capacityInput) return;
+    let current = true;
+    const timer = window.setTimeout(() => {
+      void request<VesselScreen | null>(
+        "/cases/vessel-screen",
+        JSON.parse(capacityInput)
+      )
+        .then((screen) => {
+          if (current)
+            setVesselPreview({
+              input: capacityInput,
+              screen: screen ?? undefined
+            });
+        })
+        .catch(() => {
+          if (current) setVesselPreview({ input: capacityInput });
+        });
+    }, 200);
+    return () => {
+      current = false;
+      window.clearTimeout(timer);
+    };
+  }, [capacityInput]);
+  useEffect(() => {
     function syncHistory(event: StorageEvent) {
-      if (event.key === null || event.key.startsWith(historyPrefix)) setHistory(readHistory());
+      if (event.key === null || event.key.startsWith(historyPrefix))
+        setHistory(readHistory());
     }
     window.addEventListener("storage", syncHistory);
     return () => window.removeEventListener("storage", syncHistory);
@@ -78,7 +218,7 @@ export function App() {
   function edit(path: string, value: unknown) {
     setEdits((prev) => ({ ...prev, [path]: value }));
     setResult(undefined);
-    setActiveEntry(undefined);
+    setMarketChanged(false);
   }
   function get(path: string): unknown {
     if (path in edits) return edits[path];
@@ -101,64 +241,118 @@ export function App() {
       reset(next.case);
     });
   }
-  async function evaluate() {
+  function applyResult(response: Evaluation) {
+    if (!activeEntry) return;
+    setCase(response.case);
+    setEdits({});
+    setResult(response);
+    setMarketChanged(false);
+    setHistoryError("");
+    try {
+      storeCalculation(response, activeEntry, currentEntry);
+      setHistory(readHistory());
+    } catch {
+      setHistoryError(
+        "Riwayat gagal disimpan di browser. Gunakan Download kasus untuk menyimpan paket ini."
+      );
+    }
+  }
+  async function evaluate(vesselClass?: VesselClass) {
+    if (!caseData) return;
     await run("Menghitung freight…", async () => {
       const response = await request<Evaluation>("/evaluate", {
         case: caseData,
-        edits
+        edits,
+        vessel_class: vesselClass ?? "auto"
       });
-      setCase(response.case);
-      setEdits({});
-      setResult(response);
-      setHistoryError("");
-      try {
-        setActiveEntry(storeCalculation(response));
-        setHistory(readHistory());
-      } catch {
-        setActiveEntry(undefined);
-        setHistoryError("Riwayat gagal disimpan di browser. Gunakan Download kasus untuk menyimpan paket ini.");
-      }
-      scrollToResult();
+      applyResult(response);
+      if (!vesselClass) scrollToResult();
+    });
+  }
+  async function saveCaseName(value: string) {
+    if (!caseData || !activeEntry) return false;
+    const name = value.trim();
+    if (name === (caseData.case_name ?? "")) return true;
+    const next = { ...caseData };
+    if (name) next.case_name = name;
+    else delete next.case_name;
+    const saved = result ?? currentEntry?.evaluation;
+    if (!saved) {
+      setCase(next);
+      return true;
+    }
+    return run("Menyimpan nama kasus…", async () => {
+      const packet = await request<CasePackage>("/cases/export", {
+        case: saved.case,
+        edits: { case_name: name }
+      });
+      const renamed = {
+        ...saved,
+        case: packet.case,
+        result: { ...saved.result, input_sha256: packet.sha256 }
+      };
+      storeCalculation(renamed, activeEntry, currentEntry);
+      setHistory(readHistory());
+      setCase(next);
+      if (result) setResult(renamed);
     });
   }
   function scrollToResult() {
-    requestAnimationFrame(() => document.getElementById("hasil")?.scrollIntoView({ block: "start" }));
+    requestAnimationFrame(() =>
+      document.getElementById("hasil")?.scrollIntoView({ block: "start" })
+    );
   }
   function openHistory(entry: HistoryEntry) {
-    reset(entry.evaluation.case);
+    const draft = readDraft(entry.id);
+    reset(draft?.case ?? entry.evaluation.case, draft?.edits);
+    navigate(entry.id);
     setError("");
     setFallback(false);
-    setActiveEntry(entry.id);
-    setResult(entry.evaluation);
-    scrollToResult();
+    setMarketChanged(Boolean(draft?.marketChanged));
+    if (draft?.resultVisible !== false && entry.evaluation.result.vessel_class) {
+      setResult(entry.evaluation);
+      scrollToResult();
+    }
   }
   function removeHistory(entry: HistoryEntry) {
     if (!window.confirm("Hapus kasus ini dari riwayat browser?")) return;
     try {
       removeCalculation(entry.id);
       setHistory(readHistory());
-      if (activeEntry === entry.id) setActiveEntry(undefined);
+      if (activeEntry === entry.id) {
+        reset(undefined);
+        navigate(undefined, true);
+        setFallback(false);
+      }
     } catch {
       setHistoryError("Kasus gagal dihapus dari riwayat browser.");
     }
   }
   function downloadHistory({ evaluation, savedAt }: HistoryEntry) {
     const suffix = savedAt.replace(/[:.]/g, "-");
-    download(JSON.stringify({
-      format: evaluation.package_format,
-      sha256: evaluation.result.input_sha256,
-      case: evaluation.case
-    }, null, 2), `${evaluation.case.case_id}-${suffix}.json`, "application/json");
+    download(
+      JSON.stringify(
+        {
+          format: evaluation.package_format,
+          sha256: evaluation.result.input_sha256,
+          case: evaluation.case
+        },
+        null,
+        2
+      ),
+      `${caseFilename(evaluation.case)}-${suffix}.json`,
+      "application/json"
+    );
   }
   async function save(data: Case, changes: Fields) {
     await run("Menyiapkan paket…", async () => {
-      const payload = await request<Fields>("/cases/export", {
+      const payload = await request<CasePackage>("/cases/export", {
         case: data,
         edits: changes
       });
       download(
         JSON.stringify(payload, null, 2),
-        `${data.case_id ?? "freight-case"}.json`,
+        `${caseFilename(payload.case)}.json`,
         "application/json"
       );
     });
@@ -172,14 +366,14 @@ export function App() {
             src={logo}
             alt="Pupuk Indonesia Logistik"
           />
-          <div className="flex-1">
+          <div className="min-w-0 flex-1">
             <h1 className="font-bold">PILOG Freight Desk</h1>
           </div>
           <div className="flex w-full flex-wrap items-center gap-1.5 sm:w-auto">
             <Button
               variant="outline"
               disabled={Boolean(busy)}
-              onClick={() => void run("Memuat kasus baru…", newCase)}
+              onClick={() => void run("Memuat kasus baru…", () => newCase())}
             >
               <Plus aria-hidden /> Kasus baru
             </Button>
@@ -200,15 +394,11 @@ export function App() {
                 const file = event.target.files?.[0];
                 if (file)
                   void run("Membuka paket…", async () => {
-                    reset(
-                      (
-                        await request<{ case: Case }>(
-                          "/cases/import",
-                          undefined,
-                          file
-                        )
-                      ).case
+                    const response = await request<{ case: Case }>(
+                      "/cases/import", undefined, file
                     );
+                    reset(response.case);
+                    navigate("fd_" + crypto.randomUUID().replaceAll("-", ""));
                     setFallback(false);
                   });
                 event.target.value = "";
@@ -217,7 +407,9 @@ export function App() {
             <Button
               variant="ghost"
               disabled={!caseData || Boolean(busy)}
-              onClick={() => { if (caseData) void save(caseData, edits); }}
+              onClick={() => {
+                if (caseData) void save(caseData, edits);
+              }}
             >
               <Download aria-hidden /> Download kasus
             </Button>
@@ -225,74 +417,119 @@ export function App() {
         </div>
       </header>
       <div className="mx-auto grid max-w-[1480px] items-start gap-4 px-4 pt-4 pb-14 sm:px-7 sm:pt-6 lg:grid-cols-[13rem_minmax(0,1fr)] lg:gap-5 xl:grid-cols-[15rem_minmax(0,1fr)]">
-        <CaseHistory entries={history} active={activeEntry} commodities={catalog?.commodities} disabled={Boolean(busy)}
-          onOpen={openHistory} onDownload={downloadHistory} onRemove={removeHistory} />
+        <CaseHistory
+          entries={history}
+          active={activeEntry}
+          activeCase={caseData && { ...caseData, cargo_mt: cargo, commodity: get("commodity") }}
+          activeIsDraft={!result}
+          commodities={catalog?.commodities}
+          disabled={Boolean(busy)}
+          onOpen={openHistory}
+          onRename={saveCaseName}
+          onDownload={downloadHistory}
+          onRemove={removeHistory}
+        />
         <main className="min-w-0">
-        {busy && (
-          <p
-            className="mt-2 mb-3.5 rounded-md bg-pilog-notice px-3.5 py-2.5"
-            role="status"
-          >
-            {busy}
-          </p>
-        )}
-        {error && (
-          <p
-            className="mt-2 mb-3.5 rounded-md bg-pilog-error px-3.5 py-2.5 text-pilog-danger"
-            role="alert"
-          >
-            {error}
-          </p>
-        )}
-        {historyError && (
-          <p className="mb-3.5 rounded-md bg-pilog-error px-3.5 py-2.5 text-pilog-danger" role="alert">{historyError}</p>
-        )}
-        {fallback && (
-          <p className="mt-2 mb-3.5 rounded-md bg-pilog-notice px-3.5 py-2.5">
-            Tarif TC Fearnpulse belum berhasil diperbarui. Lihat data dan tanggal sumber yang tersedia di Commercial Brief.
-          </p>
-        )}
-        {catalog && caseData && (
-          <>
-            <fieldset className="min-w-0" disabled={Boolean(busy)}>
-              <Voyage
-                caseData={caseData}
+          {busy && (
+            <p
+              className="mt-2 mb-3.5 rounded-md bg-pilog-notice px-3.5 py-2.5"
+              role="status"
+            >
+              {busy}
+            </p>
+          )}
+          {error && (
+            <p
+              className="mt-2 mb-3.5 rounded-md bg-pilog-error px-3.5 py-2.5 text-pilog-danger"
+              role="alert"
+            >
+              {error}
+            </p>
+          )}
+          {historyError && (
+            <p
+              className="mb-3.5 rounded-md bg-pilog-error px-3.5 py-2.5 text-pilog-danger"
+              role="alert"
+            >
+              {historyError}
+            </p>
+          )}
+          {fallback && (
+            <p className="mt-2 mb-3.5 rounded-md bg-pilog-notice px-3.5 py-2.5">
+              Tarif TC Fearnpulse belum berhasil diperbarui. Lihat data dan
+              tanggal sumber yang tersedia di Commercial Brief.
+            </p>
+          )}
+          {marketChanged && (
+            <p className="mt-2 mb-3.5 rounded-md bg-pilog-notice px-3.5 py-2.5">
+              Tarif pasar berubah. Hitung ulang freight untuk memperbarui brief.
+            </p>
+          )}
+          {catalog && caseData && (
+            <>
+              <fieldset className="min-w-0" disabled={Boolean(busy)}>
+                <Voyage
+                  caseData={caseData}
+                  catalog={catalog}
+                  get={get}
+                  edit={edit}
+                  changePort={(side, port) => void changePort(side, port)}
+                />
+                <Hire
+                  caseData={caseData}
+                  get={get}
+                  edit={edit}
+                  edits={edits}
+                  family={vesselPreview?.screen?.vessel_class ?? "Handysize"}
+                  screen={
+                    vesselPreview?.input === capacityInput
+                      ? vesselPreview?.screen
+                      : undefined
+                  }
+                />
+                {catalog.risk_enabled && (
+                  <RiskPanel
+                    value={
+                      (get("risk_assessment") ?? undefined) as Risk | undefined
+                    }
+                    catalog={catalog.risk}
+                    change={(value) => edit("risk_assessment", value)}
+                  />
+                )}
+                <div className="mt-0.5 mb-[18px] flex justify-end">
+                  <Button
+                    size="lg"
+                    className="w-full sm:w-auto"
+                    disabled={!cargoReady || !stowageReady}
+                    onClick={() => void evaluate()}
+                  >
+                    Hitung Freight
+                  </Button>
+                </div>
+              </fieldset>
+            </>
+          )}
+          {result && (
+            <>
+              <Results
+                evaluation={result}
+                latestFearnpulse={caseData?.market_snapshot?.fetched_at}
                 catalog={catalog}
-                get={get}
-                edit={edit}
-                changePort={(side, port) => void changePort(side, port)}
+                riskEnabled={catalog?.risk_enabled === true}
+                busy={Boolean(busy)}
+                changeVessel={(family) => void evaluate(family)}
               />
-              <Hire caseData={caseData} get={get} edit={edit} edits={edits} />
-              {catalog.risk_enabled && <RiskPanel
-                value={
-                  (get("risk_assessment") ?? undefined) as Risk | undefined
-                }
-                catalog={catalog.risk}
-                change={(value) => edit("risk_assessment", value)}
-              />}
-              <div className="mt-0.5 mb-[18px] flex justify-end">
-                <Button
-                  size="lg"
-                  className="w-full sm:w-auto"
-                  onClick={() => void evaluate()}
-                >
-                  Hitung Freight
-                </Button>
-              </div>
-            </fieldset>
-          </>
-        )}
-        {result && (
-          <>
-            <Results evaluation={result} riskEnabled={catalog?.risk_enabled === true} />
-            <MarketContext market={result.market} />
-            {catalog && <SpreadMatrix
-              key={activeEntry ?? result.case.case_id}
-              caseData={result.case}
-              catalog={catalog}
-            />}
-          </>
-        )}
+              <MarketContext market={result.market} />
+              {catalog && (
+                <SpreadMatrix
+                  key={`${activeEntry ?? result.case.case_id}.${result.result.vessel_class}`}
+                  caseData={result.case}
+                  catalog={catalog}
+                  family={result.result.vessel_class ?? "Handysize"}
+                />
+              )}
+            </>
+          )}
         </main>
       </div>
     </>

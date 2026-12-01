@@ -152,27 +152,138 @@ def for_product(snapshot, product):
     return [deepcopy(r) for r in snapshot["records"] if r["kind"] == "commodity" and r["product"] == product]
 
 
+REGION_COUNTRIES = {
+    "Southeast Asia": ("Indonesia", "Malaysia", "Singapore", "Brunei", "Vietnam", "Thailand", "Philippines"),
+    "East Asia": ("China", "South Korea", "Japan", "Taiwan"),
+    "South Asia": ("India", "Bangladesh"),
+    "North Africa": ("Algeria", "Egypt", "Libya", "Morocco", "Tunisia"),
+    "Middle East": ("Jordan", "Oman", "Qatar", "Saudi Arabia"),
+    "Northwest Europe": ("Belgium", "France", "Germany", "Netherlands", "United Kingdom"),
+    "Baltic": ("Finland", "Lithuania", "Poland"),
+    "Black Sea": ("Bulgaria", "Georgia", "Romania", "Ukraine", "Russia"),
+    "South America East Coast": ("Argentina", "Brazil", "Uruguay"),
+    "Southern Africa": ("South Africa",),
+    "West Africa": ("Nigeria",),
+}
+COUNTRY_REGION = {country: region for region, countries in REGION_COUNTRIES.items() for country in countries}
+PORT_AREAS = {
+    ("Mundra", "India"): "West Coast India",
+    ("Haldia", "India"): "East Coast India",
+    ("Tuticorin", "India"): "East Coast India",
+    ("Lazaro Cardenas", "Mexico"): "WC Mexico",
+    ("New Orleans", "United States"): "US Gulf",
+}
+AREA_ALIASES = {
+    "se asia": "Southeast Asia",
+    "nw europe": "Northwest Europe",
+    "far east asia": "East Asia",
+    "mideast gulf": "Middle East",
+    "middle east gulf": "Middle East",
+    "french bay": "France",
+    "gresik": "Indonesia",
+    "vancouver": "Canada",
+    "china river": "China",
+    "china east": "China",
+    "south china": "China",
+    "nola": "US Gulf",
+    "usg": "US Gulf",
+    "korea": "South Korea",
+}
+COAST_COUNTRY = {
+    "West Coast India": "India", "East Coast India": "India",
+    "WC Mexico": "Mexico", "EC Mexico": "Mexico", "US Gulf": "United States",
+}
+AREA_ALIASES.update({name.casefold(): name for name in (
+    *COUNTRY_REGION, *REGION_COUNTRIES, *COAST_COUNTRY, "Australia", "Canada", "Chile",
+    "Colombia", "Italy", "Mexico", "Norway", "Portugal", "Southeast Africa", "Turkey",
+    "Trinidad and Tobago", "United States", "Venezuela",
+)})
+
+
+def area_match(assessment, port):
+    country = port["country"]
+    coast = PORT_AREAS.get((port.get("name"), country))
+    if assessment in COAST_COUNTRY:
+        if coast:
+            return 4 if assessment == coast else 0
+        return 1 if COAST_COUNTRY[assessment] == country else 0
+    if assessment == country:
+        return 3
+    region = COUNTRY_REGION.get(country)
+    if region is not None and assessment == region:
+        return 2
+    return int(region is not None and COUNTRY_REGION.get(assessment) == region)
+
+
 def destination_context(snapshot, product, country):
-    """Select labelled country/region evidence without converting FOB into CFR."""
-    records = for_product(snapshot, product)
-    regional = {
-        **{name: ("Southeast Asia", "SE Asia") for name in
-           ("Indonesia", "Malaysia", "Singapore", "Brunei", "Vietnam", "Thailand", "Philippines")},
-        **{name: ("North Africa",) for name in ("Libya", "Algeria", "Egypt", "Morocco", "Tunisia")},
-    }
-    aliases = {"United States": ("US Gulf", "NOLA"), "South Korea": ("Korea",)}
-    names = aliases.get(country, (country,))
-    selected = []
-    for publisher in sorted({row["publisher"] for row in records}):
-        pool = [row for row in records if row["publisher"] == publisher]
-        exact = [row for row in pool if row["basis"] == "CFR"
-                 and any(re.search(r"\b" + re.escape(name) + r"\b", row["label"], re.I) for name in names)]
-        region = [row for row in pool if any(name.casefold() in row["label"].casefold()
-                  for name in regional.get(country, ()))]
-        cfr = [row for row in region if row["basis"] == "CFR"]
-        choices = exact or cfr or region or pool[:2]
-        scope = ("CFR negara tujuan; bukan quote terminal" if exact else
-                 "CFR regional" if cfr else "Konteks regional sesuai basis sumber" if region else
-                 "Wilayah lain; bukan harga CFR tujuan")
-        selected.extend(dict(row, context_scope=scope) for row in choices)
-    return selected
+    """Select a short list for the destination, preferring CFR across publishers."""
+    loc = {"country": country}
+    rows = []
+    for record in for_product(snapshot, product):
+        # Match country/region names, including aliases, as whole terms.
+        label = record["label"].casefold()
+        rank = max((area_match(area, loc) for alias, area in AREA_ALIASES.items()
+                    if re.search(r"(?<!\w)" + re.escape(alias) + r"(?!\w)", label)), default=0)
+        if rank:
+            rows.append((record, rank))
+    cfr = [pair for pair in rows if pair[0]["basis"] == "CFR"]
+    ranked = sorted(cfr or rows, key=lambda pair: -pair[1])
+    return [record for record, _ in ranked[:3]]
+
+
+def freight_route(label):
+    parts = re.split(r"\s+[–—-]\s+", label.strip(), maxsplit=1)
+    if len(parts) == 2:
+        return tuple(part.strip(" ,") for part in parts)
+    # Argus puts loading and destination in adjacent columns without a separator.
+    for origin in sorted(AREA_ALIASES, key=len, reverse=True):
+        if label.casefold().startswith(origin + " "):
+            return label[:len(origin)], label[len(origin):].strip()
+    return None
+
+
+def nearby_freight(snapshot, product, ports, cargo):
+    """Rank directional dry-bulk evidence by geography, then nominal parcel size."""
+    try:
+        cargo = number(cargo, "muatan nominal")
+    except ValueError:
+        return []
+    if cargo <= 0:
+        return []
+    ranked = []
+    for item in snapshot["records"]:
+        if item["kind"] != "freight" or item["product"] not in (product, "dry_bulk_fertilizer"):
+            continue
+        route = freight_route(item["label"])
+        if not route:
+            continue
+        origin, destination = (AREA_ALIASES.get(end.casefold()) for end in route)
+        if origin is None or destination is None:
+            continue
+        to_rank = area_match(destination, ports["discharge"])
+        if not to_rank:
+            continue
+        from_rank = area_match(origin, ports["load"])
+        kt = item.get("cargo_kt")
+        if kt is None:
+            continue
+        cargo_mt = number(kt, "tonnage assessment") * 1000
+        if cargo_mt <= 0:
+            continue
+        scope = "route" if from_rank else "destination"
+        row = dict(item, label=" → ".join(route), cargo_mt=cargo_mt, route_scope=scope)
+        priority = (-min(from_rank, to_rank), -to_rank, -from_rank, abs(cargo_mt - cargo),
+                    item["product"] != product)
+        ranked.append((priority, row))
+    ranked.sort(key=lambda pair: pair[1]["observation_date"], reverse=True)
+    ranked.sort(key=lambda pair: pair[0])
+    matched = [row for _, row in ranked if row["route_scope"] == "route"]
+    return matched[:3] if matched else [row for _, row in ranked[:2]]
+
+
+def market_context(case):
+    snapshot = case["report_snapshot"]
+    ports = case["ports"]
+    return {"route_filtered": True,
+            "prices": destination_context(snapshot, case["commodity"], ports["discharge"]["country"]),
+            "voyages": nearby_freight(snapshot, case["commodity"], ports, case["cargo_mt"])}

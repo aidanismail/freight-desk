@@ -53,3 +53,11 @@ def terms_catalog(version):
     if version == "CMN-TERMS.1":
         return {key: value for key, value in TERMS.items() if key != "THEX3"}
     raise ValueError("FORMULA_OR_TERMS_VERSION_MISMATCH")
+
+
+def terms_code(code):
+    return {"FHEX1": "FHEX", "SHEX0": "SHEX", "SHEX3": "SSHEX (SHEX 3)", "CQD1": "CQD 1 (SHINC)"}.get(code, code)
+
+
+def terms_label(code):
+    return f"{terms_code(code)} · {TERMS[code]['label']}"

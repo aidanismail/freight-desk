@@ -134,6 +134,17 @@ class FreightEngineTests(unittest.TestCase):
         self.case["cargo_mt"] = "36000.01"
         self.assertFalse(self.nominal()["feasible"])
 
+    def test_hold_utilisation_is_independent_of_a_tighter_port_draft(self):
+        profile = {**self.case["profiles"]["Handysize"], "grain_m3": "55000"}
+        a = bulk_capacity(profile, D("30000"), D("1.1"), [None, None])
+        b = bulk_capacity(profile, D("30000"), D("1.1"), [D("10"), None])
+        c = bulk_capacity(profile, D("27500"), D("1.2"), [None, None])
+        self.assertEqual(a["hold_utilisation_percent"], D("60"))
+        self.assertEqual(b["hold_utilisation_percent"], a["hold_utilisation_percent"])
+        self.assertEqual(c["hold_utilisation_percent"], a["hold_utilisation_percent"])
+        self.assertEqual(a["cargo_headroom_mt"], D("6000"))
+        self.assertLess(b["cargo_headroom_mt"], a["cargo_headroom_mt"])
+
     def test_port_terms_add_hire_and_bunker_once(self):
         base = self.nominal()
         self.case["ports"]["load"]["terms"] = "SHEX0"
@@ -242,6 +253,15 @@ class PortCalendarTests(unittest.TestCase):
         days,end=port_duration(D(1000),p,datetime.fromisoformat("2026-11-09T00:00:00+07:00"))
         self.assertEqual(days,D(2))
         self.assertEqual(end.astimezone(timezone.utc).isoformat(),"2026-11-10T17:00:00+00:00")
+
+    def test_weekly_windows_count_only_open_hours(self):
+        port = self.port("SHEX1")
+        port["rate_mt_day"] = "6000"
+        port["calendar"]["windows"] = {str(day): [[480, 960]] for day in range(5)}
+        start = datetime(2026, 11, 9, 8, tzinfo=timezone.utc)
+        days, end = port_duration(D(12000), port, start)
+        self.assertEqual(end, datetime(2026, 11, 16, 16, tzinfo=timezone.utc))
+        self.assertEqual(days, D(7) + D(8) / D(24))
 
     def test_empty_calendar_has_finite_horizon(self):
         p=self.port("SHINC");p["calendar"]["windows"]={str(i):[] for i in range(7)}

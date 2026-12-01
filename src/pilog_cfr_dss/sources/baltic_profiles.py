@@ -60,7 +60,7 @@ def verify_profiles(html, profiles):
 
 
 def verify_benchmarks():
-    response = requests.get(URL, timeout=8)
+    response = requests.get(URL, headers={"Cache-Control": "no-cache"}, timeout=8)
     response.raise_for_status()
     if len(response.content) > 2_000_000 or "text/html" not in response.headers.get("Content-Type", ""):
         raise ValueError("BALTIC_INVALID_DOCUMENT")

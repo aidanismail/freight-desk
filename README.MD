@@ -52,7 +52,9 @@ Saat pelabuhan muat atau bongkar berubah, Freight Desk mengambil harga bunker Sh
 
 Benchmark bunker mewakili harga indikatif USD/MT. Untuk pengisian di pelabuhan tertentu, gunakan quotation pemasok. Jika pembaruan gagal, sistem hanya boleh memakai harga terakhir dari hub yang sama dan menampilkan tanggalnya. Jika hub tersebut belum memiliki harga tersimpan, kolom harga tetap kosong.
 
-Untuk hire, FIS menggunakan basket Atlantic atau Pacific jika kedua pelabuhan cocok dengan satu pasar. Rute lintas pasar atau yang cakupannya belum cocok memakai rata-rata kelas `HS7TC` atau `S11TC`. Seri dan tanggal laporan tampil di aplikasi. Perubahan rute memilih seri dari laporan yang tersedia, dan penggantian tanggal laporan memerlukan snapshot FIS yang lebih baru.
+Saat halaman dimuat ulang atau **Kasus baru** dibuka, sistem memeriksa laporan PDF yang dipublikasikan FIS dan menyimpan laporan valid terbaru. Jika sumber gagal diakses, sistem memakai snapshot valid terakhir dan tetap menampilkan tanggal laporan.
+
+Untuk hire otomatis, sistem mencocokkan arah PoL–PoD dengan pembanding rute Baltic per kelas. Bontang–Zhanjiang, misalnya, memakai `S10` untuk Supramax. PoL dan PoD mewakili rute muatan. Delivery dan redelivery kapal mengikuti fixture aktual. Jika pembanding rute belum cocok, ambigu, atau tarifnya tidak tersedia, sistem memakai basket yang sesuai atau rata-rata kelas `HS7TC` / `S11TC`. Sistem mengevaluasi ulang pilihan saat pelabuhan berubah dan mempertahankan quotation manual. [Panduan benchmark Baltic Exchange](https://www.balticexchange.com/content/dam/balticexchange/consumer/documents/data-services/documentation/ocean-bulk-guides-policies/GMB.pdf)
 
 ## Pengujian
 

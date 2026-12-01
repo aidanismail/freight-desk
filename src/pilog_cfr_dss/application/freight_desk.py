@@ -14,7 +14,7 @@ from pilog_cfr_dss.sources.route_distance import distance
 from pilog_cfr_dss.sources.fertilizer_reports import read_assessments
 from pilog_cfr_dss.decisions.freight_desk import recommend
 from pilog_cfr_dss.validation.numbers import unique_object
-from pilog_cfr_dss.sources.fis import latest_report, select_benchmark
+from pilog_cfr_dss.sources.fis import benchmark_quote, latest_report, select_benchmark
 from pilog_cfr_dss.sources.shipandbunker import GRADES
 
 
@@ -156,22 +156,26 @@ def default_case(root: Path, market: dict, bunker_market=None):
     return case
 
 
-def apply_fis(case, snapshot):
+def apply_fis(case, snapshot, *, preserve_replay=False):
     if snapshot is None or case["formula_version"] != FORMULA:
         return
     case["hire_snapshot"] = snapshot
     for family, profile in case["profiles"].items():
         path = f"profiles.{family}.hire_usd_day"
-        if case["sources"].get(path, {}).get("status") == "manual_override":
+        status = case["sources"].get(path, {}).get("status")
+        if status == "manual_override" or (preserve_replay and status == "historical_replay"):
             continue
         code, scope, reason = select_benchmark(snapshot, family, case["ports"]["load"], case["ports"]["discharge"])
-        item = snapshot["series"][code]
+        item = benchmark_quote(snapshot, code)
+        if item is None:
+            continue
         profile["hire_usd_day"] = item["value"]
         case["sources"][path] = {
             "status": "market_benchmark", "provider": snapshot["provider"], "benchmark_code": code,
             "scope": scope, "description": reason, "original": item["value"], "unit": item["unit"],
             "observed_on": snapshot["observed_on"], "ingested_at": snapshot["ingested_at"],
             "source": snapshot["source_file"], "source_sha256": snapshot["source_sha256"],
+            "source_url": snapshot.get("source_url"),
             "page": item["page"], "historical": True,
         }
 
@@ -188,12 +192,12 @@ def update_route(case, root):
         case["sources"]["distance_nm"] = {"status": "unavailable", "source": "Manual distance required"}
 
 
-def override(case, path, value):
+def override(case, path, value, *, force=False):
     keys = path.split(".")
     target = case
     for key in keys[:-1]:
         target = target[key]
-    if target[keys[-1]] == value:
+    if target[keys[-1]] == value and not force:
         return False
     reference = deepcopy(case["sources"].get(path, {"original": deepcopy(target[keys[-1]])}))
     reference.update(status="manual_override", overridden_at=datetime.now(timezone.utc).isoformat())
@@ -202,9 +206,9 @@ def override(case, path, value):
     return True
 
 
-def evaluate(case, *, include_risk=True):
+def evaluate(case, *, include_risk=True, vessel_class=None):
     frozen = deepcopy(case)
-    result = calculate(frozen)
+    result = calculate(frozen, vessel_class=vessel_class)
     result["recommendation"] = recommend(result)
     if include_risk and (risk := risk_input(frozen)):
         result["risk_assessment"] = assess(frozen, result, risk)
@@ -232,6 +236,12 @@ def export_case(case):
                       ensure_ascii=False, allow_nan=False, indent=2).encode("utf-8")
 
 
+def case_name(value):
+    if not isinstance(value, str) or len(value.strip()) > 100 or any(ord(char) < 32 for char in value):
+        raise ValueError("Nama kasus maksimal 100 karakter dan harus dalam satu baris.")
+    return value.strip()
+
+
 def import_case(raw):
     if len(raw) > 10_000_000:
         raise ValueError("CASE_PACKAGE_TOO_LARGE")
@@ -242,6 +252,8 @@ def import_case(raw):
     case = data["case"]
     if digest(case) != data.get("sha256"):
         raise ValueError("CASE_PACKAGE_HASH_MISMATCH")
+    if "case_name" in case:
+        case_name(case["case_name"])
     for field in ("sources", "market_snapshot", "report_snapshot", "profile_source"):
         if not isinstance(case.get(field), dict):
             raise ValueError("INVALID_CASE_METADATA:" + field)
@@ -253,7 +265,7 @@ def import_case(raw):
     for field, keys in required.items():
         if not all(key in case[field] for key in keys):
             raise ValueError("INCOMPLETE_CASE_METADATA:" + field)
-    calculate(case)
+    calculate(case, vessel_class="auto")
     risk_input(case)
     migrate_hire_provenance(case)
     if case.get("formula_version") == "FD.1":
@@ -266,7 +278,7 @@ def import_case(raw):
                 "source": "Paket FD.1: margin waktu tidak diterapkan"}
         case["sources"]["formula_version"] = {"original": "FD.1", "status": "migrated",
             "source": "Paket diverifikasi sebelum migrasi; margin 0% mempertahankan hasil"}
-        calculate(case)
+        calculate(case, vessel_class="auto")
     return case
 
 
@@ -288,7 +300,7 @@ def matrix(base, origins, destinations, family, root, quantity_basis="nominal", 
            *, refresh_bunker=None):
     if len(origins) * len(destinations) > 25:
         raise ValueError("MATRIX_MAX_25_CELLS")
-    reference = calculate(base)["classes"][family][quantity_basis]
+    reference = calculate(base, vessel_class=family)["classes"][family][quantity_basis]
     base_rate = reference.get("freight_usd_mt")
     cells = []
     for destination in destinations:
@@ -315,7 +327,7 @@ def matrix(base, origins, destinations, family, root, quantity_basis="nominal", 
                 if refresh_bunker:
                     refresh_bunker(derived)
             try:
-                result = evaluate(derived)
+                result = evaluate(derived, vessel_class=family)
                 scenario = result["classes"][family][quantity_basis]
                 rate = scenario.get("freight_usd_mt")
                 delta = freight_delta(rate, base_rate) if rate is not None and base_rate is not None else None

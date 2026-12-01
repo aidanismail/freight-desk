@@ -1,4 +1,4 @@
-import type { Evaluation } from "../../api/client";
+import type { Case, Evaluation, Fields } from "../../api/client";
 
 export type HistoryEntry = {
   id: string;
@@ -7,6 +7,32 @@ export type HistoryEntry = {
 };
 
 export const historyPrefix = "pilog.freight-history.v1.";
+const draftPrefix = "pilog.freight-draft.v1.";
+
+type CaseDraft = {
+  case: Case;
+  edits: Fields;
+  resultVisible: boolean;
+  marketChanged?: boolean;
+};
+
+export function readDraft(id: string): CaseDraft | undefined {
+  try {
+    const draft = JSON.parse(window.localStorage.getItem(draftPrefix + id) ?? "null");
+    return draft?.case?.ports && draft?.edits ? draft : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function storeDraft(id: string, draft: CaseDraft): void {
+  window.localStorage.setItem(draftPrefix + id, JSON.stringify(draft));
+}
+
+export function caseFilename(data: Case) {
+  const name = data.case_name?.trim() || `${data.ports.load.name}-${data.ports.discharge.name}`;
+  return name.replace(/[<>:"/\\|?*\u0000-\u001f]+/g, "-").replace(/[. ]+$/, "") || "freight-case";
+}
 
 export function readHistory(): HistoryEntry[] {
   const entries: HistoryEntry[] = [];
@@ -37,18 +63,18 @@ export function readHistory(): HistoryEntry[] {
   return entries.sort((a, b) => b.savedAt.localeCompare(a.savedAt));
 }
 
-export function storeCalculation({ case: caseData, result, brief, market, package_format }: Evaluation): string {
-  const id = crypto.randomUUID();
-  const { classes, recommendation, risk_assessment, input_sha256 } = result;
+export function storeCalculation({ case: caseData, result, brief, market, package_format }: Evaluation,
+  id: string, previous?: Pick<HistoryEntry, "savedAt">): void {
+  const { vessel_class, classes, recommendation, risk_assessment, input_sha256 } = result;
   const entry: HistoryEntry = {
     id,
-    savedAt: new Date().toISOString(),
-    evaluation: { case: caseData, result: { classes, recommendation, risk_assessment, input_sha256 }, brief, market, package_format }
+    savedAt: previous?.savedAt ?? new Date().toISOString(),
+    evaluation: { case: caseData, result: { vessel_class, classes, recommendation, risk_assessment, input_sha256 }, brief, market, package_format }
   };
   window.localStorage.setItem(historyPrefix + id, JSON.stringify(entry));
-  return id;
 }
 
 export function removeCalculation(id: string): void {
   window.localStorage.removeItem(historyPrefix + id);
+  window.localStorage.removeItem(draftPrefix + id);
 }

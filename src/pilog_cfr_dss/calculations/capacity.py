@@ -39,6 +39,7 @@ def bulk_capacity(profile: dict, cargo: Decimal, sf: Decimal, draft_limits: list
                      for key in ("bunkers_allowance_mt", "constants_allowance_mt")), Decimal(0))
     if min(dwt, grain, cargo, sf) <= 0 or allowance >= dwt:
         raise ValueError("INVALID_BULK_CAPACITY")
+    required_volume = cargo * sf
     volume_limit = grain / sf
     weight_limit = dwt - allowance
     limits = [number(x, "port_draft_m") for x in draft_limits if x is not None]
@@ -60,5 +61,8 @@ def bulk_capacity(profile: dict, cargo: Decimal, sf: Decimal, draft_limits: list
     ]
     return {"feasible": cargo <= capacity, "limit_mt": capacity,
             "binding": "VOLUME" if volume_limit <= draft_limit else "DRAFT" if reduction > 0 else "WEIGHT",
-            "volume_required_m3": cargo * sf, "checks": checks,
+            "excess_mt": max(Decimal(0), cargo - max(Decimal(0), capacity)),
+            "hold_utilisation_percent": required_volume / grain * 100,
+            "cargo_headroom_mt": max(Decimal(0), capacity - cargo),
+            "volume_required_m3": required_volume, "checks": checks,
             "draft_method": "linear_TPC_screen_not_loading_approval" if limits else "not_modelled"}

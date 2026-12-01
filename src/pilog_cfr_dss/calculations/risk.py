@@ -78,7 +78,7 @@ def scenarios_for_class(case, risk, row, exposures):
         if key == "hire" and item["hire_usd_day"] <= 0:
             yield {**outcome, "status": "Hire pada skenario harus lebih dari nol."}
             continue
-        checked = calculate(derived)["classes"][family]["nominal"]
+        checked = calculate(derived, vessel_class=family)["classes"][family]["nominal"]
         if not checked["feasible"]:
             status = "Input skenario perlu diperiksa" if checked.get("error") else "Skenario tidak lolos kapasitas"
             yield {**outcome, "status": status, "limit_mt": checked.get("capacity", {}).get("limit_mt")}
@@ -126,7 +126,7 @@ def assess(case, result, risk):
 
     charter_class = risk["charter_class"]
     selected = result["recommendation"]["selected"] or list(classes)
-    if risk["scope_matches"] and charter_class and risk["commitments"]["charter"]["status"] in ("open", "binding"):
+    if risk["scope_matches"] and charter_class in classes and risk["commitments"]["charter"]["status"] in ("open", "binding"):
         selected = list(dict.fromkeys([charter_class, *selected]))
     relevant = [(line["priority"], key, family, line) for family in selected
                 for key, line in classes[family]["exposures"].items() if line["open_share"] != 0]

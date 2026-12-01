@@ -24,18 +24,23 @@ def risk_records(analysis, section, keyed_rows):
 def exposure_lines(result, clean):
     analysis = result["risk_assessment"]
     inputs = result["case"]["risk_assessment"]
+    charter_family = inputs.get("commitments", {}).get("charter", {}).get("vessel_class")
+    charter_matches = not charter_family or charter_family in result["classes"]
     lines = ["", "### Komitmen pada voyage ini", "",
              "| Transaksi | Status | Dasar harga | Cakupan tetap (%) | Tarif tercatat | Tanggal / berlaku sampai | Rujukan |",
              "|---|---|---|---:|---|---|---|"]
     for key, label in AGREEMENTS.items():
         item = inputs.get("commitments", {}).get(key, {})
+        if key == "charter" and not charter_matches:
+            lines.append(f"| {label} | Belum tercatat untuk kelas ini | — | — | — | — | — |")
+            continue
         if key == "charter" and item.get("vessel_class"):
             label += " · " + item["vessel_class"]
         dates = " / ".join(item.get(key) or "—" for key in ("agreed_on", "valid_until"))
         rate = "—" if not item.get("rate") else n(item["rate"]) + (" USD/hari" if key == "charter" else " USD/MT")
         lines.append(f"| {label} | {STATUSES[item.get('status', 'unknown')]} | {BASES[item.get('basis', 'unknown')]} | "
                      f"{n(item.get('coverage_percent'))} | {rate} | {clean(dates)} | {clean(item.get('evidence') or '—')} |")
-    if inputs.get("vessel_nominated") is not None:
+    if charter_matches and inputs.get("vessel_nominated") is not None:
         lines += ["", "Nominasi kapal: " + ("sudah" if inputs["vessel_nominated"] else "belum") + "."]
     sources = [(label, inputs.get(key, {}).get("evidence")) for key, label in
                (("VLSFO", "VLSFO"), ("LSMGO", "LSMGO"), ("port_delay", "Tambahan hari di pelabuhan"))]

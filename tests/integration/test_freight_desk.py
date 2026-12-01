@@ -10,7 +10,7 @@ from pilog_cfr_dss.application.freight_desk import (
     default_case, evaluate, export_case, import_case, matrix, override, digest, select_terms, sync_fearnpulse)
 from pilog_cfr_dss.calculations.freight_desk import calculate
 from pilog_cfr_dss.sources.fearnpulse import latest_saved
-from pilog_cfr_dss.sources.fertilizer_reports import read_assessments, for_product, _read, destination_context
+from pilog_cfr_dss.sources.fertilizer_reports import read_assessments, for_product, _read, destination_context, nearby_freight
 from pilog_cfr_dss.reporting.commercial_brief import commercial_brief
 from tests.unit.test_freight_desk import example
 from pilog_cfr_dss.models.freight_desk import terms_catalog
@@ -111,10 +111,38 @@ class FreightIntegrationTests(unittest.TestCase):
         sea=destination_context(snapshot,"urea_granular","Vietnam")
         self.assertTrue(all(row["basis"]=="CFR" for row in sea))
         libya=destination_context(snapshot,"urea_granular","Libya")
-        self.assertTrue(all(row["basis"]=="FOB" and "North Africa" in row["label"] for row in libya))
+        self.assertTrue(any("North Africa" in row["label"] for row in libya))
+        self.assertTrue(all(row["basis"] == "FOB" for row in libya))
         chloride=destination_context(snapshot,"ammonium_chloride","India")
-        self.assertTrue(all(row["product"]=="ammonium_chloride" for row in chloride))
-        self.assertTrue(all("bukan harga CFR tujuan" in row["context_scope"] for row in chloride))
+        self.assertEqual(chloride, [])
+
+    def test_freight_assessment_ranks_geography_before_quantity(self):
+        def port(name, country):
+            return {"name": name, "country": country}
+
+        def quote(label, cargo_kt, product="urea_granular"):
+            return {"kind": "freight", "label": label, "cargo_kt": cargo_kt,
+                    "product": product, "observation_date": "2026-09-10"}
+
+        snapshot = {"records": [
+            quote("China East – East Coast India", "45"),
+            quote("China East – East Coast India", "35"),
+            quote("China East – West Coast India", "30"),
+            quote("Middle East – East Coast India", "30"),
+            quote("India – China", "30"),
+            quote("China East – East Coast India", "30", "ammonia"),
+        ]}
+        ports = {"load": port("Zhanjiang", "China"), "discharge": port("Haldia", "India")}
+        east = nearby_freight(snapshot, "urea_granular", ports, "30000")
+        self.assertEqual([int(row["cargo_mt"]) for row in east], [35000, 45000])
+        self.assertTrue(all(row["route_scope"] == "route" for row in east))
+        ports["load"] = port("Bontang", "Indonesia")
+        fallback = nearby_freight(snapshot, "urea_granular", ports, "30000")
+        self.assertEqual(fallback[0]["label"], "Middle East → East Coast India")
+        self.assertEqual(len(fallback), 2)
+        self.assertTrue(all(row["route_scope"] == "destination" for row in fallback))
+        ports["discharge"] = port("Geelong", "Australia")
+        self.assertEqual(nearby_freight(snapshot, "urea_granular", ports, "30000"), [])
 
     def test_package_exact_replay_and_tamper(self):
         original=calculate(self.case)
@@ -165,12 +193,13 @@ class FreightIntegrationTests(unittest.TestCase):
 
     def test_brief_has_actions_five_sections_and_no_tender(self):
         result=evaluate(self.case);text=commercial_brief(result)
-        for term in ("## 1.","## 2.","## 3.","## 4.","## 5.","Minimum penawaran","Belum dimodelkan","Fearnpulse terakhir diambil","SHA-256"):
+        for term in ("## Rekomendasi", "## Biaya voyage", "## Kapasitas dan tindakan", "## Durasi dan toleransi",
+                     "## Dampak tarif jual", "Indikasi freight", "Belum dimodelkan", "Fearnpulse terakhir diambil"):
             self.assertIn(term,text)
         self.assertEqual(text.count("\n## "),5)
-        for term in ("OE/HPS","putaran bid","winner","Gate A"):
+        for term in ("OE/HPS","putaran bid","winner","Gate A","SHA-256","Formula FD."):
             self.assertNotIn(term,text)
-        self.assertIn("belum dihitung",text)
+        self.assertIn("Isi tarif jual",text)
         c=deepcopy(self.case);c["selling_freight_usd_mt"]="1"
         result=evaluate(c)
         self.assertEqual(result["recommendation"]["status"],"REPRICE")

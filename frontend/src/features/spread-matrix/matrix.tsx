@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Download } from 'lucide-react';
-import { download, request, type Case, type Catalog, type Fields, type Port, type Row } from '../../api/client';
+import { download, request, type Case, type Catalog, type Fields, type Port, type Row, type VesselClass } from '../../api/client';
 import { Input, PortPicker, Select } from '../../components/fields';
 import { Button } from '../../components/ui/button';
 import { fmt } from '../../lib/number-format';
@@ -8,10 +8,9 @@ import { casePort, portKey, portOptions } from '../voyage/inputs';
 
 type Cell = { origin: Port; destination: Port; rate?: string; delta?: string; error?: string; scenario?: Row };
 
-export function SpreadMatrix({ caseData, catalog }: { caseData: Case; catalog: Catalog }) {
+export function SpreadMatrix({ caseData, catalog, family }: { caseData: Case; catalog: Catalog; family: VesselClass }) {
   const [origins, setOrigins] = useState([portKey(casePort(caseData, 'load'))]);
   const [destinations, setDestinations] = useState([portKey(casePort(caseData, 'discharge'))]);
-  const [family, setFamily] = useState('Handysize');
   const [basis, setBasis] = useState('nominal');
   const [display, setDisplay] = useState('rate');
   const [opened, setOpened] = useState(false);
@@ -43,8 +42,7 @@ export function SpreadMatrix({ caseData, catalog }: { caseData: Case; catalog: C
       <PortPicker label="Pelabuhan muat" options={options} values={origins} update={setOrigins} />
       <PortPicker label="Pelabuhan bongkar" options={options} values={destinations} update={setDestinations} />
     </div>
-    <div className="mb-3 grid grid-cols-1 gap-3.5 min-[681px]:grid-cols-3 [&>*]:min-w-0">
-      <Select label="Kelas kapal" options={{ Handysize: 'Handysize', Supramax: 'Supramax' }} value={family} change={setFamily} />
+    <div className="mb-3 grid grid-cols-1 gap-3.5 min-[681px]:grid-cols-2 [&>*]:min-w-0">
       <Select label="Skenario muatan" options={{ minimum: 'Minimum', nominal: 'Nominal', maximum: 'Maksimum' }} value={basis} change={setBasis} />
       <Select label="Angka yang ditampilkan" options={{ rate: 'Freight (USD/MT)', delta: 'Selisih dari rute dasar (USD/MT)' }} value={display} change={setDisplay} />
     </div>
