@@ -317,8 +317,9 @@ def create_app(root=ROOT):
         if any(not case["fuel"][grade].get("value") for grade in GRADES):
             raise ValueError("Isi harga VLSFO dan LSMGO sebelum menghitung freight.")
         result = evaluate(case, vessel_class=payload.vessel_class)
-        return {"case": serializable(result["case"]), "result": serializable(result), "brief": commercial_brief(result),
-                "market": serializable(market_context(case)), "package_format": SCHEMA}
+        market = market_context(result["case"])
+        return {"case": serializable(result["case"]), "result": serializable(result),
+                "brief": commercial_brief(result, market), "market": serializable(market), "package_format": SCHEMA}
 
     @app.post("/api/v1/cases/vessel-screen")
     def vessel_screen(payload: CaseRequest):

@@ -12,6 +12,7 @@ import { Select } from "../../components/fields";
 import { Button } from "../../components/ui/button";
 import { fmt } from "../../lib/number-format";
 import { caseFilename } from "../case-history/storage";
+import { MarketContext } from "../market/context";
 
 const BriefContent = lazy(() => import("./brief-content"));
 const activities = [
@@ -74,39 +75,10 @@ function FreightCard({
       aria-label="Ringkasan Commercial Brief"
       className="mt-4 overflow-hidden rounded-xl border border-pilog-line border-t-[3px] border-t-pilog-primary"
     >
-      <div className="grid gap-4 bg-pilog-notice/75 p-4 sm:p-5 md:grid-cols-[minmax(10rem,auto)_1fr] md:items-center md:gap-6">
-        <div>
-          <p className="text-sm font-medium text-pilog-muted">
-            Indikasi freight
-          </p>
-          {row.feasible ? (
-            <>
-              <p className="mt-1 text-[clamp(1.8rem,5vw,3rem)] leading-none font-bold tracking-tight text-pilog-action tabular-nums">
-                {fmt(row.minimum_offer_usd_mt)}{" "}
-                <span className="inline-block text-sm font-semibold tracking-normal text-pilog-muted">
-                  USD/MT
-                </span>
-              </p>
-              <p className="mt-1.5 text-xs text-pilog-muted">
-                Basis biaya voyage
-              </p>
-            </>
-          ) : (
-            <p className="mt-1 font-semibold text-pilog-danger">
-              Belum dapat dihitung
-            </p>
-          )}
-        </div>
-        <div className="min-w-0 border-t border-pilog-line pt-3 md:border-t-0 md:border-l md:pt-0 md:pl-6">
-          <h3 className="mb-1 wrap-anywhere text-base">{route}</h3>
-          <p className="text-sm text-pilog-muted">{commodity}</p>
-          <p className="mt-0.5 text-sm text-pilog-muted">
-            {fmt(data.distance_nm, 0)} NM
-          </p>
-          {!row.feasible && (
-            <p className="mt-2 text-sm font-medium">{action}</p>
-          )}
-        </div>
+      <div className="bg-pilog-notice/75 p-4 sm:px-5">
+        <h3 className="mb-1 wrap-anywhere text-base">{route}</h3>
+        <p className="text-sm text-pilog-muted">{commodity} · {fmt(data.distance_nm, 0)} NM</p>
+        {!row.feasible && <p className="mt-2 text-sm font-medium">{action}</p>}
       </div>
       <dl className="grid grid-cols-2 gap-x-4 gap-y-3 p-4 sm:p-5 lg:grid-cols-3">
         {details.map(([label, value]) => (
@@ -159,7 +131,7 @@ function FreightCard({
   );
 }
 
-function FreightDetails({ rows }: { rows: Record<string, Row> }) {
+function FreightDetails({ rows, isGas }: { rows: Record<string, Row>; isGas: boolean }) {
   const capacity = rows.nominal.capacity;
   const ledger = rows.nominal.ledger ?? [];
   const headroom = fmt(capacity?.cargo_headroom_mt, 0);
@@ -168,7 +140,7 @@ function FreightDetails({ rows }: { rows: Record<string, Row> }) {
       <summary>Rincian biaya dan toleransi</summary>
       {capacity?.hold_utilisation_percent != null && (
         <p className="mb-3 text-sm">
-          Utilisasi ruang palka <strong>{fmt(capacity.hold_utilisation_percent, 1)}%</strong>
+          {isGas ? "Utilisasi tangki" : "Utilisasi ruang palka"} <strong>{fmt(capacity.hold_utilisation_percent, 1)}%</strong>
           {Number(capacity.cargo_headroom_mt) >= 1 && (
             <> · Sisa kapasitas muat estimasi <strong>{headroom} MT</strong></>
           )}
@@ -289,7 +261,8 @@ export function Results({
           catalog={catalog}
         />
       )}
-      {rows?.nominal.capacity && <FreightDetails rows={rows} />}
+      {rows && <MarketContext market={evaluation.market} nominal={rows.nominal} family={family} />}
+      {rows?.nominal.capacity && <FreightDetails rows={rows} isGas={data.commodity === "ammonia"} />}
       {brief ? (
         <Suspense
           fallback={

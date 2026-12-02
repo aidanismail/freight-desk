@@ -12,7 +12,7 @@ STATUS = {"PASS": "Lolos", "FAIL": "Tidak lolos", "NOT_MODELLED": "Belum dimodel
 CHECK = {"WEIGHT": "Berat", "VOLUME": "Ruang palka", "DRAFT": "Draft", "DOCUMENTED_CARGO_LIMIT": "Batas muatan dari dokumen"}
 
 
-def commercial_brief(result):
+def commercial_brief(result, market=None):
     case, rec = result["case"], result["recommendation"]
     load, discharge = case["ports"]["load"], case["ports"]["discharge"]
     route = " → ".join(", ".join(clean(port[key]) for key in ("name", "country") if port[key])
@@ -23,16 +23,34 @@ def commercial_brief(result):
         f"**{route}** · {COMMODITIES[case['commodity']]} · {n(case['cargo_mt'])} MT",
         "", f"Dihitung {price_time(result['calculated_at'])}", "",
         "## Rekomendasi", "", f"**{rec['action']}**", ""]
-    lines += [
-        "| Kapal | Indikasi freight (USD/MT) | Total biaya (USD) | Durasi (hari) |",
-        "|---|---:|---:|---:|"]
-    for name, scenarios in result["classes"].items():
-        row = scenarios["nominal"]
-        if row["feasible"]:
-            lines.append(f"| {name} | {n(row['minimum_offer_usd_mt'])} | {n(row['total_usd'])} | {n(row['days'])} |")
-        else:
-            status = "Input perlu diperiksa" if row.get("error") else "Kapasitas tidak cukup"
-            lines.append(f"| {name} | {status} | — | — |")
+    if market is None:
+        lines += [
+            "| Kapal | Indikasi freight (USD/MT) | Total biaya (USD) | Durasi (hari) |",
+            "|---|---:|---:|---:|"]
+        for name, scenarios in result["classes"].items():
+            row = scenarios["nominal"]
+            if row["feasible"]:
+                lines.append(f"| {name} | {n(row['minimum_offer_usd_mt'])} | {n(row['total_usd'])} | {n(row['days'])} |")
+            else:
+                status = "Input perlu diperiksa" if row.get("error") else "Kapasitas tidak cukup"
+                lines.append(f"| {name} | {status} | — | — |")
+    if market:
+        lines += ["", "## Pembanding pasar", "",
+                  "| Jenis | Rute / pasar | Muatan (MT) | USD/MT | Sumber |",
+                  "|---|---|---:|---:|---|"]
+        for name, scenarios in result["classes"].items():
+            row = scenarios["nominal"]
+            indication = n(row.get("minimum_offer_usd_mt")) if row["feasible"] else "—"
+            lines.append(f"| Indikasi freight | {name} | {n(row['cargo_mt'])} | {indication} | Freight Desk |")
+        for row in [*market["voyages"], *market["prices"]]:
+            kind = "Freight pasar" if row["kind"] == "freight" else "Harga " + row["basis"]
+            price = n(row["low"]) if row["low"] == row["high"] else f"{n(row['low'])}–{n(row['high'])}"
+            label = clean(row["label"])
+            if row.get("route_scope") == "destination":
+                label += " (asal berbeda)"
+            lines.append(f"| {kind} | {label} | {n(row.get('cargo_mt'))} | {price} | {row['publisher']} · {row['observation_date']} |")
+        if not market["voyages"] and not market["prices"]:
+            lines.append("| — | Pembanding untuk rute ini belum tersedia. | — | — | — |")
     lines += ["", "## Dampak tarif jual", ""]
     commercial = [(name, rows["nominal"].get("commercial")) for name, rows in result["classes"].items()]
     priced = [(name, offer) for name, offer in commercial if offer is not None]

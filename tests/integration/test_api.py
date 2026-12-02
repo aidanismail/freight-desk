@@ -71,7 +71,7 @@ class FreightApiTests(TestCase):
         result = response.json()
         self.assertIn("Indikasi freight", result["brief"])
         self.assertIn("TCE (USD/hari)", result["brief"])
-        self.assertEqual(len(result["brief"].split("\n## ")), 6)
+        self.assertEqual(len(result["brief"].split("\n## ")), 7)
         exported = self.client.post("/api/v1/cases/export", json={"case": case})
         self.assertEqual(exported.status_code, 200, exported.text)
         self.assertEqual(import_case(exported.content), case)

@@ -76,6 +76,20 @@ class FreightIntegrationTests(unittest.TestCase):
         self.assertEqual(result["recommendation"]["reasons"], ["VESSEL_INPUT_INCOMPLETE"])
         self.assertIn("Input perlu diperiksa", commercial_brief(result))
 
+    def test_ammonia_market_ranks_parcels_by_route_and_keeps_product_prices_separate(self):
+        snapshot = read_assessments(ROOT, scope="gas")
+        ports = {"load": {"name": "Bontang", "country": "Indonesia"},
+                 "discharge": {"name": "Ulsan", "country": "South Korea"}}
+        for cargo, expected in (("14900", "58.20"), ("25300", "41.31")):
+            rows = nearby_freight(snapshot, "ammonia", ports, cargo)
+            self.assertEqual((rows[0]["low"], rows[0]["observation_date"]), (expected, "2026-09-09"))
+            self.assertEqual(rows[0]["label"], "Bontang → Ulsan")
+            self.assertTrue(all(row["product"] == "ammonia" and row["kind"] == "freight" for row in rows))
+        prices = destination_context(snapshot, "ammonia", ports["discharge"])
+        self.assertEqual({price["publisher"] for price in prices}, {"Argus", "Fertecon"})
+        self.assertTrue(all(price["basis"] == "CFR" for price in prices))
+        self.assertEqual(nearby_freight(snapshot, "urea_granular", ports, "14900"), [])
+
     def test_sources_for_three_products_and_no_fabricated_fertecon_chloride(self):
         snapshot=read_assessments(ROOT)
         self.assertFalse(snapshot["errors"])

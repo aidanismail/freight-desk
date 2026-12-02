@@ -145,18 +145,21 @@ def set_commodity(case, commodity, root):
         return
     gas = commodity == AMMONIA
     drafts = case.setdefault("vessel_drafts", {})
+    target = "gas" if gas else "dry"
     drafts["dry" if gas else "gas"] = {
         "profiles": case["profiles"], "profile_source": case["profile_source"],
-        "formula_version": case["formula_version"],
+        "formula_version": case["formula_version"], "report_snapshot": case["report_snapshot"],
         "sources": {k: v for k, v in case["sources"].items() if k.startswith("profiles.")},
     }
-    draft = drafts.pop("gas" if gas else "dry", None)
+    draft = drafts.pop(target, None)
     if draft is None:
         profiles, sources, reference = gas_profiles(root) if gas else dry_profiles(root)
-        draft = {"profiles": profiles, "profile_source": reference, "formula_version": FORMULA, "sources": sources}
+        draft = {"profiles": profiles, "profile_source": reference, "formula_version": FORMULA, "sources": sources,
+                 "report_snapshot": read_assessments(root, scope=target)}
     case["sources"] = {k: v for k, v in case["sources"].items() if not k.startswith("profiles.")}
     case["sources"].update(draft["sources"])
     case.update({k: draft[k] for k in ("profiles", "profile_source", "formula_version")})
+    case["report_snapshot"] = draft.get("report_snapshot") or read_assessments(root, scope=target)
 
 
 def default_case(root: Path, market: dict, bunker_market=None):
@@ -191,7 +194,7 @@ def default_case(root: Path, market: dict, bunker_market=None):
         "selling_freight_usd_mt": None, "other_costs": [], "ports": port_defaults,
         "start_at": datetime.now(timezone.utc).replace(day=1, hour=0, minute=0, second=0, microsecond=0).isoformat(),
         "distance_nm": None, "profiles": profiles, "sources": provenance,
-        "report_snapshot": read_assessments(root),
+        "report_snapshot": read_assessments(root, scope="dry"),
         "workbook_source": voyage, "profile_source": baltic,
         "fuel": {}}
     sync_fearnpulse(case, market, include_legacy_bunkers=bunker_market is None)

@@ -132,8 +132,7 @@ with patch('pilog_cfr_dss.api.main.refresh_report', return_value=freightx), patc
             expect(page.get_by_role("heading", name="Commercial Brief", exact=True)).to_be_visible()
             card = page.get_by_role("article", name="Ringkasan Commercial Brief")
             expect(card.get_by_text("Bontang, Indonesia → Mundra, India", exact=True)).to_be_visible()
-            expect(card.get_by_text("Indikasi freight", exact=True)).to_be_visible()
-            expect(card.get_by_text("Basis biaya voyage", exact=True)).to_be_visible()
+            expect(page.get_by_role("rowheader", name="Indikasi freight", exact=True)).to_be_visible()
             expect(card.get_by_text("4.015 NM", exact=True)).to_be_visible()
             expect(card.locator("dl").first.locator("dt")).to_have_count(6)
             expect(card.get_by_text("Quantity", exact=True)).to_be_visible()
@@ -145,10 +144,9 @@ with patch('pilog_cfr_dss.api.main.refresh_report', return_value=freightx), patc
             expect(card.get_by_text("Utilisasi ruang palka", exact=False)).to_have_count(0)
             page.get_by_text("Rincian biaya dan toleransi", exact=True).click()
             expect(page.get_by_text("Utilisasi ruang palka", exact=False)).to_be_visible()
-            page.get_by_text("Pembanding pasar", exact=True).click()
             expect(page.get_by_text("Middle East → West Coast India", exact=True)).to_be_visible()
             expect(page.get_by_role("cell", name="45.000", exact=True)).to_be_visible()
-            expect(page.get_by_text("Wilayah tujuan sama, asal berbeda.", exact=True)).to_be_visible()
+            expect(page.get_by_text("Asal berbeda", exact=True)).to_be_visible()
             expect(history.get_by_role("button", name="Buka kasus Draft Mundra")).to_be_visible()
             vessel = page.get_by_role("combobox", name="Kelas kapal")
             vessel.press("Space")
@@ -204,9 +202,9 @@ with patch('pilog_cfr_dss.api.main.refresh_report', return_value=freightx), patc
             with page.expect_download() as dl:
                 page.get_by_role("button", name="Download brief", exact=True).click()
             brief = dl.value.path().read_text(encoding="utf-8")
-            assert brief.count("\n## ") == 5
+            assert brief.count("\n## ") == 6
             assert "Bontang, Indonesia → Hai Phong, Vietnam" in brief
-            assert "Indikasi freight (USD/MT)" in brief
+            assert "| Indikasi freight |" in brief
             with page.expect_download() as bundle:
                 page.get_by_role("button", name="Download kasus", exact=True).click()
             assert bundle.value.suggested_filename.endswith(".json")

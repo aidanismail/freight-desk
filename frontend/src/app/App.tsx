@@ -16,7 +16,6 @@ import {
 } from "../api/client";
 import { casePort, Voyage } from "../features/voyage/inputs";
 import { Hire } from "../features/market/hire";
-import { MarketContext } from "../features/market/context";
 import { Results } from "../features/commercial-brief/results";
 import { SpreadMatrix } from "../features/spread-matrix/matrix";
 import { CaseHistory } from "../features/case-history/sidebar";
@@ -525,7 +524,6 @@ export function App() {
                 busy={Boolean(busy)}
                 changeVessel={(family) => void evaluate(family)}
               />
-              <MarketContext market={result.market} />
               {catalog && (
                 <SpreadMatrix
                   key={`${activeEntry ?? result.case.case_id}.${result.result.vessel_class}`}
