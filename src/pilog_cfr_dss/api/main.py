@@ -20,7 +20,7 @@ from pilog_cfr_dss.application.freight_desk import (
 )
 from pilog_cfr_dss.calculations.freight_desk import screen_nominal_vessel
 from pilog_cfr_dss.calculations.port_time import working_windows
-from pilog_cfr_dss.models.freight_desk import COMMODITIES, SCHEMA, TERMS, terms_label
+from pilog_cfr_dss.models.freight_desk import COMMODITIES, DRY_VESSELS, SCHEMA, TERMS, terms_label
 from pilog_cfr_dss.reporting.commercial_brief import commercial_brief
 from pilog_cfr_dss.reporting.formatting import input_message
 from pilog_cfr_dss.sources.baltic_profiles import URL as BALTIC_URL, verify_benchmarks
@@ -46,7 +46,7 @@ PROFILE_FIELDS = {"hire_usd_day", "dwt_mt", "speed_knots", "sea_vlsfo_mt_day", "
 FIELDS = {"commodity", "cargo_mt", "stowage_factor_m3_mt", "tolerance_percent", "distance_nm", "start_at",
           "bunker_delay_days", "selling_freight_usd_mt", "hire_usd_day", "other_costs", "fuel.VLSFO.value", "fuel.LSMGO.value"}
 FIELDS |= {f"ports.{side}.{key}" for side in ("load", "discharge") for key in PORT_FIELDS}
-FIELDS |= {f"profiles.{family}.{key}" for family in ("Handysize", "Supramax") for key in PROFILE_FIELDS}
+FIELDS |= {f"profiles.{family}.{key}" for family in DRY_VESSELS for key in PROFILE_FIELDS}
 
 # Input precision applies to calculations as well as the form. Unlisted fields retain their original precision.
 INPUT_PRECISION = {
@@ -58,7 +58,7 @@ for _side in ("load", "discharge"):
     for _name, _digits in {"rate_mt_day": 0, "port_da_usd": 0, "time_margin_percent": 0,
                             "waiting_days": 1, "allowance_days": 1}.items():
         INPUT_PRECISION[f"ports.{_side}.{_name}"] = _digits
-for _family in ("Handysize", "Supramax"):
+for _family in DRY_VESSELS:
     for _name, _digits in {"hire_usd_day": 0, "dwt_mt": 0, "grain_m3": 0,
                             "speed_knots": 1, "constants_allowance_mt": 1}.items():
         INPUT_PRECISION[f"profiles.{_family}.{_name}"] = _digits
@@ -98,7 +98,7 @@ class CaseRequest(BaseModel):
 
 
 class EvaluationRequest(CaseRequest):
-    vessel_class: Literal["auto", "Handysize", "Supramax"] = "auto"
+    vessel_class: Literal["auto", "Handysize", "Supramax", "Ultramax"] = "auto"
 
 
 class RouteRequest(CaseRequest):
@@ -109,7 +109,7 @@ class RouteRequest(CaseRequest):
 class MatrixRequest(CaseRequest):
     origins: list[tuple[str, str]] = Field(min_length=1, max_length=25)
     destinations: list[tuple[str, str]] = Field(min_length=1, max_length=25)
-    family: Literal["Handysize", "Supramax"]
+    family: Literal["Handysize", "Supramax", "Ultramax"]
     quantity_basis: Literal["minimum", "nominal", "maximum"] = "nominal"
     port_overrides: list[tuple[str, str, str, dict]] = Field(default_factory=list, max_length=50)
 

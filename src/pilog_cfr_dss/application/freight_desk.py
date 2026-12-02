@@ -5,7 +5,7 @@ from hashlib import sha256
 import json
 from pathlib import Path
 from uuid import uuid4
-from pilog_cfr_dss.models.freight_desk import SCHEMA, FORMULA, TERMS, TERMS_VERSION
+from pilog_cfr_dss.models.freight_desk import SCHEMA, FORMULA, CLASS_HIRE_FORMULAS, TERMS, TERMS_VERSION, DRY_VESSELS
 from pilog_cfr_dss.calculations.freight_desk import calculate, freight_delta
 from pilog_cfr_dss.sources.baltic_profiles import read_snapshot
 from pilog_cfr_dss.sources.route_distance import distance
@@ -80,7 +80,8 @@ def default_case(root: Path, market: dict, bunker_market=None):
     baltic = read_snapshot()
     profiles = {}
     provenance = {}
-    for family, code in (("Handysize", "HS38"), ("Supramax", "SUP58")):
+    for family in DRY_VESSELS:
+        code = "HS38" if family == "Handysize" else "SUP58"
         supplemental = next(p for p in vessels if p["profile_code"] == code)
         spec = baltic["profiles"][family]
         fields = {"dwt_mt": spec["dwt_mt"], "speed_knots": spec["speed_knots"],
@@ -98,7 +99,7 @@ def default_case(root: Path, market: dict, bunker_market=None):
                    "Approved model default: VLSFO port consumption 0" if key == "port_vlsfo_mt_day" else
                    supplemental["source_reference"] + " :: " + supplemental["sheet"] if key in (
                        "port_lsmgo_mt_day", "bunkers_allowance_mt", "constants_allowance_mt") else
-                   baltic["source_url"] + " :: PDF page " + str(spec["page"]))
+                   spec.get("source_url", baltic["source_url"]) + " :: PDF page " + str(spec["page"]))
             provenance["profiles." + family + "." + key] = {"source": ref,
                 "status": "default_assumption" if key in ("port_vlsfo_mt_day", "hire_usd_day") else
                           "workbook_assumption" if key in ("port_lsmgo_mt_day", "bunkers_allowance_mt", "constants_allowance_mt") else "source_specification",
@@ -155,7 +156,7 @@ def default_case(root: Path, market: dict, bunker_market=None):
 
 
 def apply_fis(case, snapshot, *, preserve_replay=False):
-    if snapshot is None or case["formula_version"] != FORMULA:
+    if snapshot is None or case["formula_version"] not in CLASS_HIRE_FORMULAS:
         return
     case["hire_snapshot"] = snapshot
     for family, profile in case["profiles"].items():
@@ -163,7 +164,8 @@ def apply_fis(case, snapshot, *, preserve_replay=False):
         status = case["sources"].get(path, {}).get("status")
         if status == "manual_override" or (preserve_replay and status == "historical_replay"):
             continue
-        code, scope, reason = select_benchmark(snapshot, family, case["ports"]["load"], case["ports"]["discharge"])
+        market_family = "Handysize" if family == "Handysize" else "Supramax"
+        code, scope, reason = select_benchmark(snapshot, market_family, case["ports"]["load"], case["ports"]["discharge"])
         item = benchmark_quote(snapshot, code)
         if item is None:
             continue

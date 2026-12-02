@@ -13,7 +13,7 @@ SNAPSHOT = Path(__file__).resolve().parents[3]/'data/catalogs/baltic_vessel_benc
 
 def read_snapshot():
     data=json.loads(SNAPSHOT.read_text(encoding='utf-8'))
-    if set(data['profiles']) != {'Handysize','Supramax'}:
+    if set(data['profiles']) != {"Handysize", "Supramax", "Ultramax"}:
         raise ValueError('INVALID_BALTIC_SNAPSHOT')
     return data
 
@@ -32,7 +32,7 @@ def verify_profiles(html, profiles):
     parser.feed(html)
     text = " ".join(" ".join(parser.parts).split())
     sections = {
-        "Supramax": ("Baltic Supramax vessel for Timecharter routes", "Handysize Index"),
+        "Ultramax": ("Baltic Supramax vessel for Timecharter routes", "Handysize Index"),
         "Handysize": ("Baltic Handysize 38 vessel for Timecharter routes", "Sale & Purchase"),
     }
     for family, (start, end) in sections.items():
@@ -47,7 +47,7 @@ def verify_profiles(html, profiles):
         grain = rf"{int(spec['grain_m3']):,}\s*cbm"
         speeds = rf"{re.escape(spec['speed_knots'])}\s+knots on\s+{re.escape(spec['sea_fo_mt_day'])}\s*mt"
         checks = [dwt, draft, tpc]
-        if family == "Supramax":
+        if family == "Ultramax":
             checks.extend([rf"\bGRAIN\s*:\s*{grain}",
                            rf"{speeds}\s+laden[^.]*\.\s*Marine Fuel Oil,\s*no Marine Gas Oil at sea"])
             if spec["sea_do_mt_day"] != "0":

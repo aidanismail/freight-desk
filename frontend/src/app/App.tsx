@@ -159,6 +159,7 @@ export function App() {
           case: {
             sources: {},
             cargo_mt: cargo,
+            formula_version: caseData.formula_version,
             stowage_factor_m3_mt: stowageFactor,
             ports: Object.fromEntries(
               ["load", "discharge"].map((side) => [
@@ -167,7 +168,7 @@ export function App() {
               ])
             ),
             profiles: Object.fromEntries(
-              ["Handysize", "Supramax"].map((family) => [
+              Object.keys(caseData.profiles).map((family) => [
                 family,
                 Object.fromEntries(
                   capacityFields.map((field) => [
@@ -418,7 +419,8 @@ export function App() {
         <CaseHistory
           entries={history}
           active={activeEntry}
-          activeCase={caseData && { ...caseData, cargo_mt: cargo, commodity: get("commodity") }}
+          activeCase={caseData && { ...caseData, cargo_mt: cargo,
+            formula_version: caseData.formula_version, commodity: get("commodity") }}
           activeIsDraft={!result}
           commodities={catalog?.commodities}
           disabled={Boolean(busy)}

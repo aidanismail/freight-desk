@@ -19,6 +19,7 @@ export const inputPrecision: Record<string, number> = {
   "Waktu tambahan untuk bunkering (hari)": 1,
   "Handysize (USD/hari)": 0,
   "Supramax (USD/hari)": 0,
+  "Ultramax (USD/hari)": 0,
   "Tarif sewa kedua kelas (USD/hari)": 0,
   "DWT (MT)": 0,
   "Volume palka (m³)": 0,

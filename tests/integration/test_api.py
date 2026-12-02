@@ -45,7 +45,7 @@ class FreightApiTests(TestCase):
 
     def test_automatic_capacity_selection_only_costs_the_selected_class(self):
         case = self.market_case()
-        for cargo, expected in ((30000, "Handysize"), (35000, "Handysize"), (45000, "Supramax"), (70000, "Supramax")):
+        for cargo, expected in ((30000, "Handysize"), (35000, "Handysize"), (45000, "Supramax"), (60000, "Ultramax"), (70000, "Ultramax")):
             with self.subTest(cargo=cargo), patch("pilog_cfr_dss.calculations.freight_desk._scenario", wraps=_scenario) as scenario:
                 response = self.client.post("/api/v1/evaluate", json={"case": case, "edits": {"cargo_mt": str(cargo)}})
                 self.assertEqual(response.status_code, 200, response.text)
@@ -67,7 +67,7 @@ class FreightApiTests(TestCase):
             ({"cargo_mt": "30000"}, "Handysize", "FITS"),
             ({"cargo_mt": "45000"}, "Supramax", "FITS"),
             ({"cargo_mt": "30000", "stowage_factor_m3_mt": "2"}, "Supramax", "FITS"),
-            ({"cargo_mt": "70000"}, "Supramax", "CAPACITY_FAIL"),
+            ({"cargo_mt": "70000"}, "Ultramax", "CAPACITY_FAIL"),
         ]
         with patch("pilog_cfr_dss.calculations.freight_desk._scenario", wraps=_scenario) as scenario:
             for edits, family, status in scenarios:

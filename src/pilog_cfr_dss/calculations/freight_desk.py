@@ -6,7 +6,7 @@ from pilog_cfr_dss.calculations.voyage_days import sea_days
 from pilog_cfr_dss.calculations.costs import daily_cost_usd
 from pilog_cfr_dss.calculations.fuel import fuel_cost_usd, sea_fuel_mt
 from pilog_cfr_dss.calculations.port_time import advance, port_duration
-from pilog_cfr_dss.models.freight_desk import COMMODITIES, FORMULA, SCHEMA, terms_catalog
+from pilog_cfr_dss.models.freight_desk import CLASS_HIRE_FORMULAS, COMMODITIES, SCHEMA, terms_catalog, vessel_families
 from pilog_cfr_dss.validation.numbers import number, timestamp
 
 ZERO = Decimal(0)
@@ -36,7 +36,7 @@ def cargo_capacity(case, profile, quantity):
 
 
 def screen_nominal_vessel(case, quantity):
-    for family in ("Handysize", "Supramax"):
+    for family in vessel_families(case):
         try:
             capacity = cargo_capacity(case, case["profiles"][family], quantity)
         except (ValueError, KeyError, TypeError):
@@ -44,7 +44,7 @@ def screen_nominal_vessel(case, quantity):
             return {"vessel_class": family, "status": "INPUT_ERROR"}
         if capacity["feasible"]:
             return {"vessel_class": family, "status": "FITS", "limit_mt": capacity["limit_mt"]}
-    return {"vessel_class": "Supramax", "status": "CAPACITY_FAIL", "limit_mt": capacity["limit_mt"]}
+    return {"vessel_class": family, "status": "CAPACITY_FAIL", "limit_mt": capacity["limit_mt"]}
 
 
 def _scenario(case, family, profile, quantity, prices):
@@ -54,9 +54,9 @@ def _scenario(case, family, profile, quantity, prices):
               "feasible": cap["feasible"], "ledger": [], "status": "CAPACITY_FAIL" if not cap["feasible"] else "CALCULATED"}
     if not cap["feasible"]:
         return result
-    hire = number(profile["hire_usd_day"] if case["formula_version"] == FORMULA else case["hire_usd_day"],
+    hire = number(profile["hire_usd_day"] if case["formula_version"] in CLASS_HIRE_FORMULAS else case["hire_usd_day"],
                   "hire_usd_day", ZERO)
-    if case["formula_version"] == FORMULA and hire == ZERO:
+    if case["formula_version"] in CLASS_HIRE_FORMULAS and hire == ZERO:
         raise ValueError("HIRE_MUST_BE_POSITIVE")
     speed = number(profile["speed_knots"], "speed_knots")
     sea = sea_days(number(case["distance_nm"], "distance_nm"), speed)
@@ -137,14 +137,14 @@ def calculate(case, *, vessel_class=None):
     if case.get("schema") != SCHEMA:
         raise ValueError("UNSUPPORTED_CASE_VERSION_USE_NEW_FREIGHT_CASE")
     expected_terms = terms_catalog(case.get("terms_version"))
-    if (case.get("formula_version") not in ("FD.1", "FD.2", FORMULA)
+    if (case.get("formula_version") not in ("FD.1", "FD.2", *CLASS_HIRE_FORMULAS)
             or case.get("terms_snapshot") != json.loads(json.dumps(expected_terms))):
         raise ValueError("FORMULA_OR_TERMS_VERSION_MISMATCH")
     if case.get("currency") != "USD" or case.get("sf_unit") != "m3/MT":
         raise ValueError("INCOMPATIBLE_CASE_UNITS")
-    if case.get("commodity") not in COMMODITIES or set(case["profiles"]) != {"Handysize", "Supramax"}:
+    if case.get("commodity") not in COMMODITIES or set(case["profiles"]) != set(vessel_families(case)):
         raise ValueError("UNSUPPORTED_COMMODITY_OR_CLASS")
-    if case["formula_version"] == FORMULA:
+    if case["formula_version"] in CLASS_HIRE_FORMULAS:
         if not all("hire_usd_day" in profile for profile in case["profiles"].values()):
             raise ValueError("CLASS_HIRE_REQUIRED")
     elif any("hire_usd_day" in profile for profile in case["profiles"].values()):
@@ -168,7 +168,7 @@ def calculate(case, *, vessel_class=None):
             raise ValueError("INVALID_TIME_BASIS")
         if case["formula_version"] == "FD.1" and "time_margin_percent" in port:
             raise ValueError("FD1_MARGIN_NOT_SUPPORTED")
-        if case["formula_version"] in ("FD.2", FORMULA):
+        if case["formula_version"] in ("FD.2", *CLASS_HIRE_FORMULAS):
             number(port.get("time_margin_percent"), "time_margin_percent", ZERO)
     if case.get("selling_freight_usd_mt") is not None:
         number(case["selling_freight_usd_mt"], "selling_freight_usd_mt", ZERO)
@@ -180,6 +180,8 @@ def calculate(case, *, vessel_class=None):
         families = (selected,) if selected is not None else case["profiles"]
         results = {}
         for family in families:
+            if family not in case["profiles"]:
+                raise ValueError("UNSUPPORTED_COMMODITY_OR_CLASS")
             profile = case["profiles"][family]
             results[family] = {}
             for label, quantity in qs.items():

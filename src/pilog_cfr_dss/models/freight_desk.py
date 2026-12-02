@@ -1,6 +1,14 @@
 """Versioned input catalog. Factors transcribed from supplied CMN screenshots."""
 SCHEMA = "PILOG-FREIGHT.1"
-FORMULA = "FD.3"
+FORMULA = "FD.4"
+LEGACY_VESSELS = ("Handysize", "Supramax")
+DRY_VESSELS = (*LEGACY_VESSELS, "Ultramax")
+CLASS_HIRE_FORMULAS = ("FD.3", FORMULA)
+
+
+def vessel_families(case):
+    return DRY_VESSELS if case.get("formula_version") == FORMULA else LEGACY_VESSELS
+
 COMMODITIES = {
     "urea_granular": "Urea granular",
     "ammonium_sulphate": "Ammonium sulphate / ZA",

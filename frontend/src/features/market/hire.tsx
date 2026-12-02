@@ -70,7 +70,7 @@ export function Hire({
         Kapasitas muat estimasi {fmt(screen.limit_mt, 0)} MT
       </p>}
       {screen?.status === "CAPACITY_FAIL" && <p className="mb-3 text-sm text-pilog-danger" role="status">
-        Muatan melebihi kapasitas kedua kelas. Batas estimasi Supramax {fmt(screen.limit_mt, 0)} MT.
+        Muatan melebihi kapasitas {family}. Batas estimasi {fmt(screen.limit_mt, 0)} MT.
       </p>}
       {screen?.status === "INPUT_ERROR" && <p className="mb-3 text-sm text-pilog-danger" role="status">
         Periksa spesifikasi kapasitas {family} dan batas draft pelabuhan.

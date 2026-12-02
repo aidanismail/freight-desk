@@ -22,10 +22,11 @@ def response(html, content_type="text/html"):
 
 
 class BalticProfilesTests(unittest.TestCase):
-    def test_snapshot_has_source_and_two_profiles(self):
+    def test_snapshot_has_three_profiles(self):
         data=read_snapshot()
         self.assertEqual(data['document_version'],'8.8')
-        self.assertEqual(data['profiles']['Supramax']['dwt_mt'],'63500')
+        self.assertEqual(data['profiles']['Ultramax']['dwt_mt'],'63500')
+        self.assertEqual(data['profiles']['Supramax']['dwt_mt'],'58328')
         self.assertEqual(data['profiles']['Handysize']['dwt_mt'],'38200')
 
     def test_rejects_non_html(self):
@@ -40,7 +41,7 @@ class BalticProfilesTests(unittest.TestCase):
             response(PAGE.replace("TPC 49", "TPC 42")),
         ]):
             self.assertEqual(verify_benchmarks()["status"], "verified")
-            with self.assertRaisesRegex(ValueError, 'BALTIC_BENCHMARK_CHANGED:Supramax'):
+            with self.assertRaisesRegex(ValueError, 'BALTIC_BENCHMARK_CHANGED:Ultramax'):
                 verify_benchmarks()
             with self.assertRaisesRegex(ValueError, 'BALTIC_BENCHMARK_CHANGED:Handysize'):
                 verify_benchmarks()

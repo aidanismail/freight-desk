@@ -70,6 +70,7 @@ class FreightIntegrationTests(unittest.TestCase):
         case = deepcopy(self.case)
         case["profiles"]["Handysize"]["hire_usd_day"] = None
         case["profiles"]["Supramax"]["hire_usd_day"] = "0"
+        case["profiles"]["Ultramax"]["hire_usd_day"] = "0"
         result = evaluate(case)
         self.assertEqual(result["classes"]["Supramax"]["nominal"]["error"], "HIRE_MUST_BE_POSITIVE")
         self.assertEqual(result["recommendation"]["reasons"], ["VESSEL_INPUT_INCOMPLETE"])

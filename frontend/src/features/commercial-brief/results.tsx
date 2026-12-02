@@ -14,7 +14,6 @@ import { fmt } from "../../lib/number-format";
 import { caseFilename } from "../case-history/storage";
 
 const BriefContent = lazy(() => import("./brief-content"));
-const vesselClasses = { Handysize: "Handysize", Supramax: "Supramax" };
 const activities = [
   ["days", "Hari"],
   ["hire_usd", "Hire (USD)"],
@@ -257,7 +256,7 @@ export function Results({
             <fieldset disabled={busy} className="min-w-36">
               <Select
                 label="Kelas kapal"
-                options={vesselClasses}
+                options={Object.fromEntries(Object.keys(evaluation.case.profiles).map((name) => [name, name]))}
                 value={result.vessel_class}
                 change={(name) => changeVessel(name as VesselClass)}
               />
