@@ -182,7 +182,7 @@ def update_route(case, root):
     load, discharge = case["ports"]["load"], case["ports"]["discharge"]
     try:
         ref = distance((load["name"], load["country"]), (discharge["name"], discharge["country"]),
-                       catalog=root / "data/catalogs/port_locations_unlocode.json")
+                       catalog=root / "data/catalogs/ports.json")
         case["distance_nm"] = ref["value"]
         case["sources"]["distance_nm"] = ref
     except ValueError:

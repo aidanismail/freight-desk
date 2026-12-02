@@ -7,7 +7,6 @@ from unittest.mock import patch
 from pilog_cfr_dss.sources.fearnpulse import normalize_payloads, _request
 from pilog_cfr_dss.sources.shipandbunker import parse_prices
 from datetime import datetime
-from pilog_cfr_dss.sources.voyage_profiles import read_profiles
 from pilog_cfr_dss.reporting.formatting import price_time
 from decimal import Decimal as D
 
@@ -120,9 +119,9 @@ class ShipAndBunkerParserTests(unittest.TestCase):
             parse_prices(html.replace("1,090.00", "—"), fetched)
 
 
-class WorkbookProfilesTests(unittest.TestCase):
+class ArchivedProfilesTests(unittest.TestCase):
     def test_all_four_profiles_classified_and_laden_inputs_mapped(self):
-        result = read_profiles(ROOT / "data/sources/operations/voyage-estimate.xlsx")
+        result = json.loads((ROOT / "data/catalogs/vessel-profiles.json").read_text(encoding="utf-8"))
         profiles = {p["sheet"]: p for p in result["profiles"]}
         self.assertEqual(set(profiles), {"Bontang-Mundra", "Bontang-Davao", "Bontang-Bangkok", "Bontang-Hai Phong"})
         self.assertEqual(profiles["Bontang-Mundra"]["fields"]["dwt_mt"], "36000")
@@ -136,7 +135,7 @@ class WorkbookProfilesTests(unittest.TestCase):
 
     def test_two_handysize_two_supramax_have_distinct_physical_assumptions(self):
         from collections import Counter
-        result = read_profiles(ROOT / "data/sources/operations/voyage-estimate.xlsx")
+        result = json.loads((ROOT / "data/catalogs/vessel-profiles.json").read_text(encoding="utf-8"))
         profiles = result["profiles"]
         self.assertEqual(Counter(p["vessel_class"] for p in profiles), {"Handysize":2,"Supramax":2})
         self.assertEqual({p["fields"]["dwt_mt"] for p in profiles},{"36000","38000","54000","58000"})
