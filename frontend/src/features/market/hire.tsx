@@ -91,7 +91,8 @@ export function Hire({
         Muatan melebihi kapasitas {family}. Batas estimasi {fmt(screen.limit_mt, 0)} MT.
       </p>}
       {screen?.status === "INPUT_ERROR" && <p className="mb-3 text-sm text-pilog-danger" role="status">
-        Periksa spesifikasi kapasitas {family} dan batas draft pelabuhan.
+        {isGas ? `Lengkapi spesifikasi ${family} untuk menghitung batas muat.`
+          : `Periksa spesifikasi ${family} dan batas draft pelabuhan.`}
       </p>}
       <details>
         <summary>Spesifikasi dan konsumsi bahan bakar</summary>

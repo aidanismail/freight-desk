@@ -43,8 +43,8 @@ ROUTE_BENCHMARKS = {
 PORT_AREAS = {
     "europe": {"Antwerp", "Brunsbuettel", "Lisbon", "Rouen", "Rotterdam", "Teesport"},
     "ecsa": {"Santos", "San Lorenzo", "Montevideo"},
-    "us_gulf": {"New Orleans", "Donaldsonville", "Houston", "Texas City"},
-    "us_gulf_ncsa": {"New Orleans", "Donaldsonville", "Houston", "Texas City", "Barranquilla", "Jose"},
+    "us_gulf": {"New Orleans", "Donaldsonville", "Houston", "Texas City", "Point Comfort"},
+    "us_gulf_ncsa": {"New Orleans", "Donaldsonville", "Houston", "Texas City", "Point Comfort", "Barranquilla", "Jose"},
     "med_black_sea": {"Arzew", "Batumi", "Constanta", "Damietta", "Mersa Al Brega", "Novorossiysk",
                       "Ravenna", "Trabzon", "Varna", "Yuzhnyy"},
     "sea": {"Bangkok", "Bontang", "Davao", "Hai Phong", "Kerteh", "Luwuk"},
@@ -54,7 +54,7 @@ PORT_AREAS = {
     "north_china": {"Qingdao"},
     "shanghai_tokyo": {"Niihama", "Qingdao"},
     "china_korea": {"Ningbo", "Qingdao", "Ulsan", "Zhanjiang"},
-    "east_india": {"Haldia", "Kakinada", "Paradip", "Tuticorin"},
+    "east_india": {"Haldia", "Kakinada", "Paradip"},
     "west_africa": {"Onne"},
     "south_africa": {"Richards Bay"},
 }
@@ -149,7 +149,11 @@ def _valid(snapshot):
 
 
 def snapshot_order(snapshot):
-    return (snapshot["observed_on"], snapshot["fetched_at"]) if snapshot and snapshot.get("provider") == "FreightX" else ("", "")
+    if isinstance(snapshot, dict) and snapshot.get("provider") == "FreightX":
+        observed, fetched = snapshot.get("observed_on"), snapshot.get("fetched_at")
+        if isinstance(observed, str) and isinstance(fetched, str):
+            return observed, fetched
+    return "", ""
 
 
 def latest_report(root):

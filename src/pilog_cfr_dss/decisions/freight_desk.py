@@ -5,7 +5,7 @@ def recommend(result):
     incomplete = [row["vessel_class"] for row in nominal if row["status"] == "INPUT_ERROR"]
     if not feasible:
         if incomplete:
-            return {"action": "Lengkapi input kapal sebelum menentukan opsi.",
+            return {"action": "Lengkapi input kapal untuk menghitung freight.",
                     "status": "REVISE", "selected": [], "reasons": ["VESSEL_INPUT_INCOMPLETE"]}
         return {"action": "Ubah muatan atau profil kapal sebelum melanjutkan.",
                 "status": "REVISE", "selected": [], "reasons": ["NO_FEASIBLE_NOMINAL_OPTION"]}

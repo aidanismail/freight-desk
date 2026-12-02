@@ -36,7 +36,8 @@ export function Input({ label, value, change, type = "text", optional }: {
         className={numeric ? "tabular-nums" : undefined}
         value={displayed}
         onFocus={numeric ? () => {
-          if (groupedInteger) setIntegerDraft(String(raw));
+          // Keep the visible string on focus so the browser can preserve its selection.
+          if (groupedInteger) setIntegerDraft(String(displayed));
           setEditing(true);
         } : undefined}
         onBlur={numeric ? () => setEditing(false) : undefined}

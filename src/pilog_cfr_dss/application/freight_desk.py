@@ -133,6 +133,7 @@ def gas_profiles(root: Path):
         "source_url": "https://navigatorgas.com/our-services/fleet/",
         "document_version": "GAS.1",
         "vessels": {family: entry["vessel"] for family, entry in catalog.items()},
+        "technical_references": {family: entry["technical_reference"] for family, entry in catalog.items()},
     }
 
 

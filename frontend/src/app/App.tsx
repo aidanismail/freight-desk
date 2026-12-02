@@ -51,7 +51,6 @@ export function App() {
   const [result, setResult] = useState<Evaluation>();
   const [busy, setBusy] = useState("Memuat Freight Desk…");
   const [error, setError] = useState("");
-  const [fallback, setFallback] = useState(false);
   const [marketChanged, setMarketChanged] = useState(false);
   const [history, setHistory] = useState(readHistory);
   const [activeEntry, setActiveEntry] = useState<string>();
@@ -95,7 +94,6 @@ export function App() {
     const response = await request<CaseResponse>("/cases/default");
     reset(response.case);
     navigate(response.case.case_id, replace);
-    setFallback(response.market_fallback);
   }
   async function restoreCase() {
     const id = window.location.pathname.slice(1);
@@ -118,7 +116,6 @@ export function App() {
       "/cases/refresh-market", { case: data }
     );
     setCase(refresh.case);
-    setFallback(refresh.market_fallback);
     if (refresh.prices_changed && previousResult) {
       setResult(undefined);
       setMarketChanged(true);
@@ -318,7 +315,6 @@ export function App() {
     reset(draft?.case ?? entry.evaluation.case, draft?.edits);
     navigate(entry.id);
     setError("");
-    setFallback(false);
     setMarketChanged(Boolean(draft?.marketChanged));
     if (draft?.resultVisible !== false && entry.evaluation.result.vessel_class) {
       setResult(entry.evaluation);
@@ -333,7 +329,6 @@ export function App() {
       if (activeEntry === entry.id) {
         reset(undefined);
         navigate(undefined, true);
-        setFallback(false);
       }
     } catch {
       setHistoryError("Kasus gagal dihapus dari riwayat browser.");
@@ -410,7 +405,6 @@ export function App() {
                     );
                     reset(response.case);
                     navigate("fd_" + crypto.randomUUID().replaceAll("-", ""));
-                    setFallback(false);
                   });
                 event.target.value = "";
               }}
@@ -463,12 +457,6 @@ export function App() {
               role="alert"
             >
               {historyError}
-            </p>
-          )}
-          {fallback && (
-            <p className="mt-2 mb-3.5 rounded-md bg-pilog-notice px-3.5 py-2.5">
-              Tarif TC Fearnpulse belum berhasil diperbarui. Lihat data dan
-              tanggal sumber yang tersedia di Commercial Brief.
             </p>
           )}
           {marketChanged && (

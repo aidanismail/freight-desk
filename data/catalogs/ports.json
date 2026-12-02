@@ -423,6 +423,17 @@
     ]
   },
   {
+    "name": "Point Comfort",
+    "country": "United States",
+    "locode": "USPCR",
+    "coordinates": [
+      -96.55139,
+      28.64361
+    ],
+    "source": "USACE Point Comfort Turning Basin",
+    "reference": "https://usace.contentdm.oclc.org/digital/api/collection/p16021coll2/id/3219/download#page=90"
+  },
+  {
     "name": "Point Lisas",
     "country": "Trinidad and Tobago",
     "locode": "TTPTS",

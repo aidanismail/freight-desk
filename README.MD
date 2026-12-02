@@ -1,6 +1,6 @@
 # PILOG Freight Desk
 
-Kalkulator freight dry bulk untuk Handysize dan Supramax, dengan Spread Matrix dan Commercial Brief. Dibangun dengan React dan FastAPI.
+Kalkulator freight dry bulk dan amonia dengan Spread Matrix dan Commercial Brief. Dibangun dengan React dan FastAPI.
 
 ## Jalankan di Windows
 
@@ -28,6 +28,10 @@ Buka [http://127.0.0.1:8000](http://127.0.0.1:8000).
 
 Buka paket contoh `tests/fixtures/fd3_bontang_hai_phong.json`, lalu klik **Hitung Freight**.
 
+**Dry bulk** memilih Handysize, Supramax Tess58, atau Ultramax untuk satu arah. **Amonia** memilih SR atau Handy SR untuk voyage pulang-pergi. Kapasitas tangki amonia memakai pengisian 98% dan densitas 0,684 MT/m³. Untuk menghitung freight amonia, isi tarif sewa harian dan lengkapi spesifikasi yang kosong. Tarif LPG bulanan Fearnpulse ditampilkan sebagai pembanding. Basis estimasi SR berasal dari Form C amonia Epsilongas. Untuk Handy SR, kapasitas tangki mengacu ke Navigator Yauza. Isi DWT, draft bila digunakan, dan konsumsi dari spesifikasi kapal kandidat.
+
+Pilihan pelabuhan dan koordinat ada di `data/catalogs/ports.json`. Jarak laut diestimasi dengan Searoute.
+
 Setiap perhitungan yang selesai masuk ke **Riwayat kasus** di browser. Buka hasil lama dari riwayat atau download paket JSON untuk dipindah ke browser lain.
 
 ## Harga pasar menurut rute
@@ -52,7 +56,7 @@ Benchmark bunker mewakili harga indikatif USD/MT. Untuk pengisian di pelabuhan t
 
 Saat halaman dimuat ulang atau **Kasus baru** dibuka, sistem memeriksa tabel spot Baltic di FreightX dan menyimpan laporan valid terbaru. Jika sumber gagal diakses, sistem memakai snapshot valid terakhir dan tetap menampilkan tanggal laporan.
 
-Untuk hire otomatis, sistem mencocokkan arah PoL–PoD dengan pembanding rute Baltic per kelas. Bontang–Zhanjiang, misalnya, memakai `S10` untuk Supramax. PoL dan PoD mewakili rute muatan. Delivery dan redelivery kapal mengikuti fixture aktual. Jika pembanding rute belum cocok, ambigu, atau tarifnya tidak tersedia, sistem memakai basket yang sesuai atau rata-rata kelas `HS7TC` / `S11TC`. Sistem mengevaluasi ulang pilihan saat pelabuhan berubah dan mempertahankan quotation manual. [Panduan benchmark Baltic Exchange](https://www.balticexchange.com/content/dam/balticexchange/consumer/documents/data-services/documentation/ocean-bulk-guides-policies/GMB.pdf)
+Untuk sewa dry bulk otomatis, sistem memilih pembanding rute Baltic per kelas, lalu rata-rata kelas jika pembanding rute belum cocok. Bontang–Paradip, misalnya, menggunakan `S8_63` untuk Ultramax. Supramax Tess58 bisa memakai seri 63.500 DWT sebagai estimasi saat basis 58 ribu DWT belum tersedia. Quotation manual tetap berlaku. [Panduan benchmark Baltic Exchange](https://www.balticexchange.com/content/dam/balticexchange/consumer/documents/data-services/documentation/ocean-bulk-guides-policies/GMB.pdf)
 
 ## Pengujian
 

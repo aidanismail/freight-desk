@@ -19,6 +19,10 @@ FIELD_LABELS = {
     "cargo_mt": "muatan", "tolerance_percent": "toleransi muatan", "distance_nm": "jarak laut",
     "handling_rate": "kapasitas muat dan bongkar harian", "SF": "stowage factor", "grain_m3": "volume palka",
     "speed_knots": "kecepatan kapal", "hire_usd_day": "tarif sewa kapal",
+    "dwt_mt": "DWT", "bunkers_allowance_mt": "alokasi berat bunker",
+    "constants_allowance_mt": "alokasi berat constants kapal", "tpc_mt_cm": "TPC",
+    "summer_draft_m": "summer draft", "volume tangki": "volume tangki",
+    "kecepatan ballast": "kecepatan ballast",
     "selling_freight_usd_mt": "tarif jual freight", "time_margin_percent": "margin waktu",
 }
 

@@ -134,6 +134,7 @@ def read_ammonia(path):
             raise ValueError("ARGUS_AMMONIA_DATE_NOT_FOUND")
         issued = datetime.strptime(edition[1], "%d %B %Y").date()
         price_text = second.split("Ammonia weekly prices", 1)[1].split("JKLAB", 1)[0]
+        price_text = re.sub(r"(East Asia \(excl Taiwan\))\s*\n(contract )", r"\1 \2", price_text)
         basis = None
         for line in price_text.splitlines():
             if line.upper() in {"FOB", "CFR"}:
@@ -254,6 +255,7 @@ PORT_AREAS = {
     ("Houston", "United States"): "US Gulf",
     ("Tampa", "United States"): "US Gulf",
     ("Texas City", "United States"): "US Gulf",
+    ("Point Comfort", "United States"): "US Gulf",
 }
 AREA_ALIASES = {
     "se asia": "Southeast Asia",
