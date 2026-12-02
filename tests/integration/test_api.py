@@ -8,23 +8,24 @@ from fastapi.testclient import TestClient
 from pilog_cfr_dss.api.main import create_app, normalize_inputs
 from pilog_cfr_dss.application.freight_desk import default_case, export_case, import_case
 from pilog_cfr_dss.calculations.freight_desk import _scenario
-from pilog_cfr_dss.sources.fis import MEDIA_URL, latest_report, parse_report, refresh_report, select_benchmark
+from pilog_cfr_dss.sources.freightx import REPORT_URL, parse_report, refresh_report
+from datetime import datetime, timezone
 from pilog_cfr_dss.sources.route_distance import port_catalog
 from pilog_cfr_dss.sources.shipandbunker import MARKETS, market_url, route_market
 
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = ROOT / "tests/fixtures/fd3_bontang_hai_phong.json"
-PACKAGED_FIS = ROOT / "data/market_snapshots/fis/tc-rates_2026-10-30.json"
+PACKAGED_FREIGHTX = ROOT / "data/market_snapshots/freightx/tc-rates_2026-12-01.json"
 
 
 class FreightApiTests(TestCase):
     def setUp(self):
         self.client = TestClient(create_app())
-        self.fis = json.loads(PACKAGED_FIS.read_text(encoding="utf-8"))
-        self.enterContext(patch("pilog_cfr_dss.api.main.latest_report", return_value=self.fis))
-        self.enterContext(patch("pilog_cfr_dss.application.freight_desk.latest_report", return_value=self.fis))
-        self.enterContext(patch("pilog_cfr_dss.api.main.refresh_report", return_value=self.fis))
+        self.freightx = json.loads(PACKAGED_FREIGHTX.read_text(encoding="utf-8"))
+        self.enterContext(patch("pilog_cfr_dss.api.main.latest_report", return_value=self.freightx))
+        self.enterContext(patch("pilog_cfr_dss.application.freight_desk.latest_report", return_value=self.freightx))
+        self.enterContext(patch("pilog_cfr_dss.api.main.refresh_report", return_value=self.freightx))
 
     def opened(self):
         response = self.client.post("/api/v1/cases/import", content=FIXTURE.read_bytes())
@@ -197,7 +198,7 @@ class FreightApiTests(TestCase):
         fearnpulse = {"tc_rates": {}, "bunkers": {}, "fetched_at": None}
         return default_case(ROOT, fearnpulse, self.bunker("Singapore"))
 
-    def test_route_reprices_bunker_and_fis_and_preserves_manual_inputs(self):
+    def test_route_reprices_bunker_and_hire_and_preserves_manual_inputs(self):
         barranquilla = ["Barranquilla", "Colombia"]
         jorf = ["Jorf Lasfar", "Morocco"]
         with patch("pilog_cfr_dss.api.main.fetch_prices", side_effect=self.bunker) as fetch, patch(
@@ -211,9 +212,9 @@ class FreightApiTests(TestCase):
             self.assertEqual(case["fuel"]["VLSFO"]["value"], "734.5")
             self.assertEqual(case["fuel"]["LSMGO"]["value"], "1159.5")
             self.assertEqual(case["fuel"]["VLSFO"]["source_reference"], market_url("Houston"))
-            self.assertEqual(case["profiles"]["Handysize"]["hire_usd_day"], "18430")
-            self.assertEqual(case["profiles"]["Supramax"]["hire_usd_day"], "23129")
-            self.assertEqual(case["sources"]["profiles.Handysize.hire_usd_day"]["scope"], "regional_basket")
+            self.assertEqual(case["profiles"]["Handysize"]["hire_usd_day"], "19761")
+            self.assertEqual(case["profiles"]["Supramax"]["hire_usd_day"], "22977")
+            self.assertEqual(case["sources"]["profiles.Handysize.hire_usd_day"]["scope"], "class_average")
             response = self.client.post("/api/v1/cases/route", json={
                 "case": case, "load": jorf, "discharge": ["Bontang", "Indonesia"],
                 "edits": {"fuel.VLSFO.value": "810.3", "profiles.Handysize.hire_usd_day": "14000"},
@@ -226,8 +227,8 @@ class FreightApiTests(TestCase):
         self.assertEqual(case["fuel"]["LSMGO"]["value"], "1251.0")
         self.assertEqual(case["fuel"]["LSMGO"]["market"], "Gibraltar")
         self.assertEqual(case["profiles"]["Handysize"]["hire_usd_day"], "14000")
-        self.assertEqual(case["profiles"]["Supramax"]["hire_usd_day"], "23569")
-        self.assertEqual(case["sources"]["profiles.Supramax.hire_usd_day"]["scope"], "class_average")
+        self.assertEqual(case["profiles"]["Supramax"]["hire_usd_day"], "22977")
+        self.assertEqual(case["sources"]["profiles.Supramax.hire_usd_day"]["scope"], "class_proxy")
 
     def test_route_fetch_failure_does_not_use_prior_market_prices(self):
         with patch("pilog_cfr_dss.api.main.fetch_prices", side_effect=OSError), patch(
@@ -242,7 +243,7 @@ class FreightApiTests(TestCase):
         self.assertEqual(fuel["snapshot_status"], "unavailable")
         self.assertIsNone(fuel["value"])
 
-    def test_port_change_selects_fis_route_before_basket(self):
+    def test_port_change_selects_verified_spot_before_composite(self):
         case = self.market_case()
         with patch("pilog_cfr_dss.api.main.bunker_snapshot", return_value=self.bunker("Singapore")):
             def change(discharge, edits=None):
@@ -254,51 +255,33 @@ class FreightApiTests(TestCase):
 
             case = change(["Zhanjiang", "China"])
             path = "profiles.Supramax.hire_usd_day"
-            self.assertEqual(case["sources"][path]["benchmark_code"], "S10")
-            self.assertEqual(case["profiles"]["Supramax"]["hire_usd_day"], "18047")
+            self.assertEqual(case["sources"][path]["benchmark_code"], "S11TC")
+            self.assertEqual(case["profiles"]["Supramax"]["hire_usd_day"], "22977")
             self.assertEqual(case["sources"]["profiles.Handysize.hire_usd_day"]["benchmark_code"], "HS5_38")
-            self.assertEqual(change(["Hai Phong", "Vietnam"])["sources"][path]["benchmark_code"], "Supramax Pacific 3TC")
-            self.assertEqual(change(["Haldia", "India"])["sources"][path]["benchmark_code"], "S8")
-            self.assertEqual(change(["Haldia", "India"], {path: "18047"})["sources"][path]["status"], "manual_override")
+            self.assertEqual(change(["Hai Phong", "Vietnam"])["sources"][path]["benchmark_code"], "S11TC")
+            self.assertEqual(change(["Haldia", "India"])["sources"][path]["benchmark_code"], "S8_63")
+            self.assertEqual(change(["Haldia", "India"], {path: "22977"})["sources"][path]["status"], "manual_override")
 
-    def test_fis_public_refresh_prefers_valid_latest_and_keeps_it_on_failure(self):
-        newest = "https://fisapp.com/wp-content/uploads/2026/11/Freight-Index-Report-2026-11-27.pdf"
-        previous = "https://fisapp.com/wp-content/uploads/2026/11/Freight-Index-Report-2026-11-26.pdf"
-        media = json.dumps([{"source_url": previous}, {"source_url": newest},
-                            {"source_url": newest.replace("fisapp.com", "example.com")}]).encode()
-        snapshot = {**self.fis, "observed_on": "2026-11-26"}
-        with patch("pilog_cfr_dss.sources.fis.latest_report", return_value=None), patch(
-                "pilog_cfr_dss.sources.fis.save_report") as save, patch(
-                "pilog_cfr_dss.sources.fis.read_public", side_effect=[media, OSError(), b"pdf"]) as read, patch(
-                "pilog_cfr_dss.sources.fis.parse_report_bytes", return_value=snapshot):
-            result = refresh_report(ROOT)
-        self.assertEqual(result["source_url"], previous)
-        self.assertEqual([request.args[0] for request in read.call_args_list], [MEDIA_URL, newest, previous])
-        save.assert_called_once_with(result, ROOT / "runtime/fis")
-        with patch("pilog_cfr_dss.sources.fis.latest_report", return_value=result), patch(
-                "pilog_cfr_dss.sources.fis.read_public", side_effect=OSError):
-            self.assertEqual(refresh_report(ROOT)["observed_on"], "2026-11-26")
-
-    def test_local_fis_report_when_provisioned(self):
-        folder = ROOT / "data/sources/market/fis"
-        source = next(folder.glob("*2026-10-30.pdf"), None)
-        if source is None:
-            self.skipTest("PDF historis disiapkan lokal untuk demo")
-        snapshot = parse_report(source)
-        self.assertEqual(snapshot["observed_on"], "2026-10-30")
-        self.assertEqual(snapshot["series"]["HS7TC"]["value"], "18255")
-        self.assertEqual(snapshot["series"]["S11TC"]["value"], "23569")
-        self.assertEqual(snapshot["series"]["Handysize Pacific 3TC"]["value"], "18179")
-        self.assertEqual(snapshot["series"]["Supramax Pacific 3TC"]["value"], "23450")
-        self.assertEqual(snapshot["series"]["HS4_38"]["value"], "18557")
-        self.assertEqual(select_benchmark(snapshot, "Handysize", {"country": "Indonesia"}, {"country": "Vietnam"})[:2],
-                         ("Handysize Pacific 3TC", "regional_basket"))
-        self.assertEqual(select_benchmark(snapshot, "Supramax", {"country": "Indonesia"}, {"country": "India"})[:2],
-                         ("S11TC", "class_average"))
-        self.assertEqual(select_benchmark(snapshot, "Supramax", {"country": "Colombia"}, {"country": "Morocco"})[:2],
-                         ("Supramax Atlantic 3TC", "regional_basket"))
-        self.assertEqual(self.fis["source_sha256"], snapshot["source_sha256"])
-        self.assertEqual(self.fis["series"], snapshot["series"])
+    def test_parse_freightx_spot_only_and_cache_on_error(self):
+        html = """<h2>Baltic Exchange | 1 December 2026</h2><script>const routes={
+            "Handysize":[["HS7TC","Average","38,200 DWT",19761,0]],
+            "Supramax":[["S8_63","Indonesia–EC India","63,500 DWT",25793,0],
+                        ["S11TC","Average","63,500 DWT",22977,0]]};</script>
+            <h2>FFA Forward Curves | 1 December 2026</h2><table><tr><td>S10TC</td><td>20650</td></tr></table>"""
+        fetched = datetime(2026, 12, 2, tzinfo=timezone.utc)
+        snapshot = parse_report(html, fetched)
+        self.assertEqual(snapshot["observed_on"], "2026-12-01")
+        self.assertEqual(snapshot["source_url"], REPORT_URL)
+        self.assertEqual(snapshot["series"]["S8_63"]["value"], "25793")
+        self.assertNotIn("S10TC", snapshot["series"])
+        with self.assertRaises(ValueError):
+            parse_report(html.replace("63,500 DWT", "63,500 MT"), fetched)
+        with patch("pilog_cfr_dss.sources.freightx.fetch_report", side_effect=[snapshot, OSError]), patch(
+                "pilog_cfr_dss.sources.freightx.latest_report", side_effect=[None, snapshot]), patch(
+                "pilog_cfr_dss.sources.freightx._save") as save:
+            self.assertEqual(refresh_report(ROOT), snapshot)
+            self.assertEqual(refresh_report(ROOT), snapshot)
+            save.assert_called_once_with(ROOT / "runtime/freightx/tc-rates_latest.json", snapshot)
 
     def test_default_falls_back_when_market_sources_are_unavailable(self):
         with patch("pilog_cfr_dss.api.main.fetch_snapshot", side_effect=OSError), patch(

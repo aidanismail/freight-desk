@@ -15,7 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from pilog_cfr_dss.application.freight_desk import (
-    apply_fis, case_name, default_case, evaluate, export_case, import_case, matrix,
+    apply_hire_benchmark, case_name, default_case, evaluate, export_case, import_case, matrix,
     override, select_terms, serializable, set_commodity, sync_bunker, sync_fearnpulse, update_route,
 )
 from pilog_cfr_dss.calculations.freight_desk import screen_nominal_vessel
@@ -27,7 +27,7 @@ from pilog_cfr_dss.sources.baltic_profiles import URL as BALTIC_URL, verify_benc
 from pilog_cfr_dss.sources.fertilizer_reports import market_context
 from pilog_cfr_dss.sources.fearnpulse import fetch_snapshot, latest_saved, save_runtime_snapshot, snapshot_order
 from pilog_cfr_dss.sources.route_distance import port_catalog
-from pilog_cfr_dss.sources.fis import latest_report, refresh_report
+from pilog_cfr_dss.sources.freightx import latest_report, refresh_report, snapshot_order as hire_order
 from pilog_cfr_dss.sources.shipandbunker import (
     GRADES, PROVIDER, fetch_prices, market_url, read_prices, route_market, save_prices,
 )
@@ -234,10 +234,10 @@ def refresh_case_market(case, root):
             sync_fearnpulse(case, snapshot, include_legacy_bunkers=False)
         elif snapshot and snapshot_order(snapshot)[0] < snapshot_order(previous)[0]:
             fallback = True
-        fis = hire.result()
-        saved = case.get("hire_snapshot") or {}
-        if fis and fis["observed_on"] >= saved.get("observed_on", ""):
-            apply_fis(case, fis, preserve_replay=True)
+        spot_hire = hire.result()
+        saved = case.get("hire_snapshot")
+        if spot_hire and hire_order(spot_hire) >= hire_order(saved):
+            apply_hire_benchmark(case, spot_hire, preserve_replay=True)
         if case["commodity"] != AMMONIA:
             case["profile_source"]["live_verification"] = baltic.result()
     return normalize_inputs(case), fallback
@@ -285,7 +285,7 @@ def create_app(root=ROOT):
     @app.post("/api/v1/cases/commodity")
     def change_commodity(payload: CaseRequest):
         case = editable_case(payload, root)
-        apply_fis(case, latest_report(root))
+        apply_hire_benchmark(case, latest_report(root))
         return {"case": serializable(case)}
 
     @app.post("/api/v1/cases/route")
@@ -304,10 +304,9 @@ def create_app(root=ROOT):
             update_route(case, root)
             snapshot = latest_report(root)
             saved = case.get("hire_snapshot")
-            saved_date = saved.get("observed_on") if isinstance(saved, dict) else None
-            if isinstance(saved_date, str) and (snapshot is None or saved_date > snapshot["observed_on"]):
+            if hire_order(saved) > hire_order(snapshot):
                 snapshot = saved
-            apply_fis(case, snapshot)
+            apply_hire_benchmark(case, snapshot)
             update_bunker_for_route(case, lambda market: bunker_snapshot(root, market))
             normalize_inputs(case)
         return {"case": serializable(case)}

@@ -1,7 +1,7 @@
 """Presentation only: every amount and action comes from engine/rules."""
 from pilog_cfr_dss.reporting.formatting import input_message, number_text as n, price_time
 from pilog_cfr_dss.models.freight_desk import COMMODITIES, terms_code
-from pilog_cfr_dss.sources.fis import REPORT_URL
+from pilog_cfr_dss.sources.freightx import REPORT_URL
 from pilog_cfr_dss.sources.shipandbunker import MARKETS, market_url
 
 def clean(value):
@@ -63,13 +63,16 @@ def commercial_brief(result):
             continue
         source = case['sources'].get('profiles.' + name + '.hire_usd_day', case['sources'].get('hire_usd_day', {}))
         status = source.get('status')
-        label = ('FIS ' + source.get('benchmark_code', '') + ' · Historis' if status == 'market_benchmark'
-                 else 'Input manual' if status == 'manual_override' else source.get('source', 'Nilai awal / input kasus'))
-        if status == "market_benchmark" and source.get("scope") == "route_benchmark" and source.get("description"):
-            label += " · " + source["description"]
-        url = source.get("source_url")
-        if status == "market_benchmark" and isinstance(url, str) and REPORT_URL.fullmatch(url):
-            label += f" · [Laporan FIS]({url})"
+        if status == "market_benchmark":
+            provider = source.get("provider")
+            label = ("FreightX " + clean(source.get("benchmark_code", "")) if provider == "FreightX"
+                     else "Tarif dari kasus tersimpan")
+            if source.get("scope") == "class_proxy":
+                label += " · Estimasi Ultramax 63.500 DWT"
+            if provider == "FreightX" and source.get("source_url") == REPORT_URL:
+                label += f" · [Laporan]({REPORT_URL})"
+        else:
+            label = "Input manual" if status == "manual_override" else "Nilai awal untuk estimasi"
         observed = source.get('observed_on') if status != 'manual_override' else None
         observed = observed or '—'
         lines += ["", f"Sewa {name} **{n(row['hire_rate_usd_day'])} USD/hari** · {clean(label)} · {observed}"]
@@ -109,10 +112,13 @@ def commercial_brief(result):
         "### Sumber dan waktu", "",
         f"Fearnpulse terakhir diambil: {price_time(case['market_snapshot'].get('fetched_at'))}.",
         "| Data | Seri / nilai | Tanggal sumber |", "|---|---|---|"]
-    for family, quote in case["market_snapshot"]["tc_rates"].items():
-        if family in case["profiles"] and family not in result["classes"]:
+    gas = case["commodity"] == "ammonia"
+    market_rates = case["market_snapshot"].get("gas_rates" if gas else "tc_rates", {})
+    for family, quote in market_rates.items():
+        if family not in result["classes"]:
             continue
-        lines.append(f"| TC Rates {family} | {n(quote['value'])} USD/hari; {clean(quote['series'])} | {quote.get('source_observed_on', '—')} |")
+        title, unit = ("Sewa LPG", "USD/bulan") if gas else ("TC 1 tahun", "USD/hari")
+        lines.append(f"| {title} {family} | {n(quote['value'])} {unit} | {clean(quote['source_observed_on'])} |")
     for grade, item in case["fuel"].items():
         manual = case['sources'].get('fuel.' + grade + '.value', {}).get('status') == 'manual_override'
         label = 'input manual' if manual else 'harga pembanding'

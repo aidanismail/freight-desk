@@ -14,7 +14,7 @@ from pilog_cfr_dss.sources.route_distance import distance
 from pilog_cfr_dss.sources.fertilizer_reports import read_assessments
 from pilog_cfr_dss.decisions.freight_desk import recommend
 from pilog_cfr_dss.validation.numbers import unique_object
-from pilog_cfr_dss.sources.fis import benchmark_quote, latest_report, select_benchmark
+from pilog_cfr_dss.sources.freightx import benchmark_quote, latest_report, select_benchmark
 from pilog_cfr_dss.sources.shipandbunker import GRADES
 
 
@@ -211,21 +211,28 @@ def default_case(root: Path, market: dict, bunker_market=None):
                 else "Approved planning default; port draft unknown" if key == "draft_limit_m" else "Approved planning default",
                 "status": "workbook_assumption" if key == "rate_mt_day" or (key == "waiting_days" and side == "load") else "default_assumption"}
     update_route(case, root)
-    apply_fis(case, latest_report(root))
+    apply_hire_benchmark(case, latest_report(root))
     return case
 
 
-def apply_fis(case, snapshot, *, preserve_replay=False):
-    if snapshot is None or case["commodity"] == AMMONIA or case["formula_version"] not in CLASS_HIRE_FORMULAS:
+def apply_hire_benchmark(case, snapshot, *, preserve_replay=False):
+    if (not snapshot or snapshot.get("provider") != "FreightX" or case["commodity"] == AMMONIA
+            or case["formula_version"] not in CLASS_HIRE_FORMULAS):
         return
     case["hire_snapshot"] = snapshot
     for family, profile in case["profiles"].items():
         path = f"profiles.{family}.hire_usd_day"
-        status = case["sources"].get(path, {}).get("status")
-        if status == "manual_override" or (preserve_replay and status == "historical_replay"):
+        source = case["sources"].get(path, {})
+        status = source.get("status")
+        if status == "manual_override" or (preserve_replay and (
+                status == "historical_replay" or source.get("provider") == "FIS")):
             continue
-        market_family = "Handysize" if family == "Handysize" else "Supramax"
-        code, scope, reason = select_benchmark(snapshot, market_family, case["ports"]["load"], case["ports"]["discharge"])
+        # FD.3 cases named the 63,500 DWT profile Supramax.
+        market_family = "Ultramax" if case["formula_version"] == "FD.3" and family == "Supramax" else family
+        selected = select_benchmark(snapshot, market_family, case["ports"]["load"], case["ports"]["discharge"])
+        if selected is None:
+            continue
+        code, scope, reason = selected
         item = benchmark_quote(snapshot, code)
         if item is None:
             continue
@@ -233,10 +240,9 @@ def apply_fis(case, snapshot, *, preserve_replay=False):
         case["sources"][path] = {
             "status": "market_benchmark", "provider": snapshot["provider"], "benchmark_code": code,
             "scope": scope, "description": reason, "original": item["value"], "unit": item["unit"],
-            "observed_on": snapshot["observed_on"], "ingested_at": snapshot["ingested_at"],
-            "source": snapshot["source_file"], "source_sha256": snapshot["source_sha256"],
-            "source_url": snapshot.get("source_url"),
-            "page": item["page"], "historical": True,
+            "observed_on": snapshot["observed_on"], "fetched_at": snapshot["fetched_at"],
+            "source_sha256": snapshot["source_sha256"], "source_url": snapshot["source_url"],
+            "basis_dwt_mt": item.get("basis_dwt_mt"),
         }
 
 
@@ -380,7 +386,7 @@ def matrix(base, origins, destinations, family, root, quantity_basis="nominal", 
             # The exact base uses the same recorded distance, including manual overrides.
             if inherited:
                 update_route(derived, root)
-                apply_fis(derived, derived.get("hire_snapshot"))
+                apply_hire_benchmark(derived, derived.get("hire_snapshot"))
                 if refresh_bunker:
                     refresh_bunker(derived)
             try:

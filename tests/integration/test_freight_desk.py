@@ -15,8 +15,8 @@ from pilog_cfr_dss.reporting.commercial_brief import commercial_brief
 from tests.unit.test_freight_desk import example
 from pilog_cfr_dss.models.freight_desk import terms_catalog
 def benchmark():
-    return {"provider": "FIS", "observed_on": "2026-10-30", "ingested_at": "2026-11-24T00:00:00+00:00",
-            "source_sha256": "demo", "source_file": "synthetic.pdf",
+    return {"provider": "FreightX", "observed_on": "2026-12-01", "fetched_at": "2026-12-02T00:00:00+00:00",
+            "source_sha256": "demo", "source_url": "https://freightx.gr/reports/",
             "series": {code: {"value": value, "unit": "USD/day", "page": 1}
                        for code, value in (("HS7TC", "16000"), ("S11TC", "22000"))}}
 
@@ -33,10 +33,10 @@ class FreightIntegrationTests(unittest.TestCase):
             self.assertEqual(self.case["ports"][side]["time_margin_percent"], "25")
 
     def test_class_hire_is_used_in_engine_brief_and_replay(self):
-        from pilog_cfr_dss.application.freight_desk import apply_fis
+        from pilog_cfr_dss.application.freight_desk import apply_hire_benchmark
         c = deepcopy(self.case)
         data = benchmark()
-        apply_fis(c, data)
+        apply_hire_benchmark(c, data)
         result = evaluate(c)
         handy = result["classes"]["Handysize"]["nominal"]
         supra = result["classes"]["Supramax"]["nominal"]
@@ -46,11 +46,11 @@ class FreightIntegrationTests(unittest.TestCase):
             ctx.prec = 40
             self.assertEqual(handy["hire_usd"], handy["days"] * D("16000"))
         brief = commercial_brief(result)
-        self.assertIn("FIS HS7TC", brief)
+        self.assertIn("FreightX HS7TC", brief)
         restored = import_case(export_case(c))
         self.assertEqual(calculate(restored), calculate(c))
         override(c, "profiles.Handysize.hire_usd_day", "12000")
-        apply_fis(c, data)
+        apply_hire_benchmark(c, data)
         self.assertEqual(calculate(c)["classes"]["Handysize"]["nominal"]["hire_rate_usd_day"], D("12000"))
 
     def test_bunker_refresh_updates_provenance_and_keeps_manual_price(self):

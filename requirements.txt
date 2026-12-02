@@ -1,7 +1,6 @@
 # Dependensi aplikasi dan CLI.
 fastapi==0.165.0
 uvicorn==0.54.0
-pypdf>=6,<7
 searoute==1.6.0
 pypdfium2==5.14.0
 requests>=2.31,<3

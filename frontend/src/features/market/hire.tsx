@@ -54,8 +54,10 @@ export function Hire({
     if (path in edits || source?.status === "manual_override")
       return "Tarif diisi manual";
     if (source?.benchmark_code) {
-      const basis = source.scope === "class_average" ? " · Rata-rata kelas" : "";
-      return `FIS · ${source.benchmark_code}${source.observed_on ? " · " + source.observed_on : ""}${basis}`;
+      if (source.provider !== "FreightX") return "Tarif dari kasus tersimpan";
+      const basis = source.scope === "class_proxy" ? " · Estimasi Ultramax 63.500 DWT"
+        : source.scope === "class_average" ? " · Rata-rata kelas" : "";
+      return `FreightX · ${source.benchmark_code}${source.observed_on ? " · " + source.observed_on : ""}${basis}`;
     }
     if (source?.status === "unavailable") return "Isi tarif sewa kapal";
     return source?.status === "historical_replay"
@@ -77,6 +79,10 @@ export function Hire({
       )}>
         {field(hirePath, `${family} (USD/hari)`)}
         <small className="block">{sourceDescription(hirePath)}</small>
+        {isGas && caseData.market_snapshot?.gas_rates?.[family] && (
+          <small className="block">Fearnpulse LPG · USD {fmt(caseData.market_snapshot.gas_rates[family].value, 0)}/bulan
+            {" · "}{caseData.market_snapshot.gas_rates[family].source_observed_on}</small>
+        )}
       </div>
       {screen?.status === "FITS" && <p className="mb-3 text-sm text-pilog-muted">
         Kapasitas muat estimasi {fmt(screen.limit_mt, 0)} MT

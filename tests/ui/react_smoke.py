@@ -33,8 +33,8 @@ def bunker(market):
     }
     return {"provider": "Ship & Bunker", "url": market_url(market), "observed_on": "2026-11-27",
             "fetched_at": "2026-11-27T09:00:00+00:00", "prices": prices[market]}
-fis = json.loads(Path("data/market_snapshots/fis/tc-rates_2026-10-30.json").read_text(encoding="utf-8"))
-with patch('pilog_cfr_dss.api.main.refresh_report', return_value=fis), patch('pilog_cfr_dss.api.main.latest_report', return_value=fis), patch('pilog_cfr_dss.application.freight_desk.latest_report', return_value=fis), patch('pilog_cfr_dss.api.main.fetch_snapshot', side_effect=OSError), patch('pilog_cfr_dss.api.main.verify_benchmarks', side_effect=OSError), patch('pilog_cfr_dss.api.main.fetch_prices', side_effect=bunker), patch('pilog_cfr_dss.api.main.read_prices', return_value=None), patch('pilog_cfr_dss.api.main.save_prices'):
+freightx = json.loads(Path("data/market_snapshots/freightx/tc-rates_2026-12-01.json").read_text(encoding="utf-8"))
+with patch('pilog_cfr_dss.api.main.refresh_report', return_value=freightx), patch('pilog_cfr_dss.api.main.latest_report', return_value=freightx), patch('pilog_cfr_dss.application.freight_desk.latest_report', return_value=freightx), patch('pilog_cfr_dss.api.main.fetch_snapshot', side_effect=OSError), patch('pilog_cfr_dss.api.main.verify_benchmarks', side_effect=OSError), patch('pilog_cfr_dss.api.main.fetch_prices', side_effect=bunker), patch('pilog_cfr_dss.api.main.read_prices', return_value=None), patch('pilog_cfr_dss.api.main.save_prices'):
     uvicorn.run(create_app(), host='127.0.0.1', port=int(sys.argv[1]))
 """
     server = subprocess.Popen([sys.executable, "-B", "-c", code, str(port)], cwd=ROOT)
@@ -60,7 +60,7 @@ with patch('pilog_cfr_dss.api.main.refresh_report', return_value=fis), patch('pi
             expect(calculate).to_be_enabled(timeout=30000)
             history = page.get_by_role("complementary", name="Riwayat kasus")
             expect(history.get_by_text("Draf", exact=True)).to_be_visible()
-            expect(page.get_by_text("FIS · HS7TC", exact=False)).to_be_visible()
+            expect(page.get_by_text("FreightX · HS7TC", exact=False)).to_be_visible()
             expect(page.get_by_label("Muatan nominal (MT)", exact=True)).to_have_value("30.000")
             expect(page.get_by_label("Kapasitas muat harian (MT/hari)", exact=True)).to_have_value("5.000")
             expect(page.get_by_label("Kapasitas bongkar harian (MT/hari)", exact=True)).to_have_value("5.000")
@@ -91,7 +91,7 @@ with patch('pilog_cfr_dss.api.main.refresh_report', return_value=fis), patch('pi
             page.get_by_role("button", name="Pelabuhan bongkar", exact=True).click()
             page.get_by_placeholder("Cari pelabuhan atau negara").fill("Zhanjiang")
             page.get_by_role("option", name="Zhanjiang, China").click()
-            expect(page.get_by_text("FIS · HS5_38", exact=False)).to_be_visible()
+            expect(page.get_by_text("FreightX · HS5_38", exact=False)).to_be_visible()
             cargo = page.get_by_label("Muatan nominal (MT)", exact=True)
             pending_requests = []
             page.on("request", lambda request: pending_requests.append(request.post_data_json)
@@ -105,15 +105,15 @@ with patch('pilog_cfr_dss.api.main.refresh_report', return_value=fis), patch('pi
                 cargo.fill("45.000")
                 cargo.press("Tab")
             assert refreshed.value.post_data_json["case"]["cargo_mt"] == "45000"
-            expect(page.get_by_text("FIS · S10", exact=False)).to_be_visible()
-            expect(page.get_by_label("Supramax (USD/hari)", exact=True)).to_have_value("18.047")
+            expect(page.get_by_text("FreightX · S11TC", exact=False)).to_be_visible()
+            expect(page.get_by_label("Supramax (USD/hari)", exact=True)).to_have_value("22.977")
             expect(page.get_by_text("Supramax (USD/hari)", exact=True)).to_have_css("font-weight", "700")
             cargo.focus()
             cargo.fill("30000")
             cargo.press("Tab")
-            expect(page.get_by_text("FIS · HS5_38", exact=False)).to_be_visible()
+            expect(page.get_by_text("FreightX · HS5_38", exact=False)).to_be_visible()
             page.get_by_role("button", name="Kasus baru").click()
-            expect(page.get_by_text("FIS · HS7TC", exact=False)).to_be_visible()
+            expect(page.get_by_text("FreightX · HS7TC", exact=False)).to_be_visible()
             expect(page.get_by_role("banner").get_by_role("button", name="Ubah nama kasus")).to_have_count(0)
             history.get_by_role("button", name="Ubah nama kasus").click()
             rename = history.get_by_role("textbox", name="Nama kasus")
@@ -164,7 +164,7 @@ with patch('pilog_cfr_dss.api.main.refresh_report', return_value=fis), patch('pi
             page.get_by_role("button", name="Pelabuhan bongkar", exact=True).click()
             page.get_by_placeholder("Cari pelabuhan atau negara").fill("Hai Phong")
             page.get_by_role("option", name="Hai Phong, Vietnam").click()
-            expect(page.get_by_text("FIS · Handysize Pacific 3TC", exact=False)).to_be_visible()
+            expect(page.get_by_text("FreightX · HS7TC", exact=False)).to_be_visible()
             expect(history.get_by_text("Draf", exact=True)).to_be_visible()
             expect(history.get_by_role("button", name="Download kasus Penawaran Mundra")).to_have_count(0)
             page.get_by_role("button", name="Laytime terms").first.click()
@@ -261,11 +261,11 @@ with patch('pilog_cfr_dss.api.main.refresh_report', return_value=fis), patch('pi
             page.get_by_role("option", name="Barranquilla, Colombia").click()
             expect(page.get_by_role("link", name="Ship & Bunker Houston")).to_be_visible(timeout=15000)
             expect(page.get_by_label("Harga VLSFO (USD/MT)", exact=True)).to_have_value("734,5")
-            expect(page.get_by_text("FIS · HS7TC", exact=False)).to_be_visible()
+            expect(page.get_by_text("FreightX · HS7TC", exact=False)).to_be_visible()
             page.get_by_role("button", name="Pelabuhan bongkar", exact=True).click()
             page.get_by_placeholder("Cari pelabuhan atau negara").fill("Jorf Lasfar")
             page.get_by_role("option", name="Jorf Lasfar, Morocco").click()
-            expect(page.get_by_text("FIS · Handysize Atlantic 4TC", exact=False)).to_be_visible(timeout=15000)
+            expect(page.get_by_text("FreightX · HS7TC", exact=False)).to_be_visible(timeout=15000)
             expect(page.get_by_label("Handysize (USD/hari)", exact=True)).to_have_value("18.430")
             cargo.focus()
             cargo.fill("32500")
@@ -300,7 +300,7 @@ with patch('pilog_cfr_dss.api.main.refresh_report', return_value=fis), patch('pi
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
             assert not errors, errors
             browser.close()
-        print("PASS: React + FastAPI case import/export, FIS, brief, matrix and responsive layout.")
+        print("PASS: React + FastAPI case import/export, FreightX, brief, matrix and responsive layout.")
     finally:
         server.terminate()
         server.wait(timeout=10)

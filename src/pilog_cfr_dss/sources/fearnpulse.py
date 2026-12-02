@@ -24,6 +24,7 @@ RATES_QUERY = """query GetRatesByMetaByRange($routes: [String!], $rateTypes: [St
  info {route rate_type rate_subtype} }
 }"""
 ROUTES = {"Supramax": "Supramax (58 000 dwt)", "Handysize": "Handysize (38 000 dwt)"}
+GAS_ROUTES = {"SR": "SR (6 500 cbm)", "Handy SR": "HDY SR (20-22 000 cbm)"}
 BUNKERS = {"fo_price_usd_mt": (306, "Singapore 380 CST"), "do_price_usd_mt": (307, "Singapore MGO")}
 
 
@@ -76,6 +77,23 @@ def normalize_payloads(raw: dict[str, str], fetched_at: str, *, include_bunkers:
             "commission_basis": "not_stated_by_source"}
     if set(tc) != set(ROUTES):
         raise ValueError("FEARNPULSE_MISSING_REQUIRED_CLASS")
+    gas = {}
+    for row in rates_data.get("data", {}).get("rate_meta", []):
+        info = row.get("info", {})
+        family = next((key for key, route in GAS_ROUTES.items() if info.get("route") == route), None)
+        candidates = row.get("rates", [])
+        if family is None or info.get("rate_type") != "LPG" or info.get("rate_subtype") != "SPOT" or not candidates:
+            continue
+        latest = max(candidates, key=lambda x: x["date"])
+        observed = datetime.fromisoformat(latest["date"]).date().isoformat()
+        if (observed <= published.date().isoformat() and family not in gas
+                and sum(candidate["date"] == latest["date"] for candidate in candidates) == 1):
+            try:
+                gas[family] = {"value": _positive(latest["rate"], family), "unit": "USD/month",
+                               "series": GAS_ROUTES[family], "source_observed_on": observed,
+                               "source_reference": "https://fearnpulse.com/#3"}
+            except ValueError:
+                continue
     bunkers = {}
     for key, (series_id, name) in (BUNKERS.items() if include_bunkers else ()):
         payload = _decode(raw[f"fearnpulse_{series_id}.json"])
@@ -106,7 +124,7 @@ def normalize_payloads(raw: dict[str, str], fetched_at: str, *, include_bunkers:
     return {"snapshot_version": "FP.1", "snapshot_id": "fp_" + uuid4().hex,
         "provider": "Fearnpulse / Fearnleys", "url": "https://fearnpulse.com/", "fetched_at": fetched_at,
         "report_published_at": published.isoformat(), "report_id": report["id"],
-        "tc_rates": tc, "bunkers": bunkers, "raw_payloads": raw,
+        "tc_rates": tc, "gas_rates": gas, "bunkers": bunkers, "raw_payloads": raw,
         "payload_hashes": {name: hashlib.sha256(content.encode("utf-8")).hexdigest() for name, content in raw.items()}}
 
 
@@ -135,7 +153,7 @@ def fetch_snapshot() -> dict:
     published = timestamp(reports[0]["created_at"])
     date_to = published.date().isoformat()
     raw["fearnpulse_tc.json"] = _request(GRAPHQL, {"operationName": "GetRatesByMetaByRange", "query": RATES_QUERY,
-        "variables": {"routes": list(ROUTES.values()), "rateTypes": ["BULK"], "rateSubtypes": ["TC"],
+        "variables": {"routes": [*ROUTES.values(), *GAS_ROUTES.values()], "rateTypes": ["BULK", "LPG"], "rateSubtypes": ["TC", "SPOT"],
                       "dateFrom": (published.date() - timedelta(days=30)).isoformat(), "dateTo": date_to}})
     return normalize_payloads(raw, datetime.now(timezone.utc).isoformat(), include_bunkers=False)
 

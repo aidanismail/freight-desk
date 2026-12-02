@@ -1,0 +1,129 @@
+{
+  "provider": "FreightX",
+  "source_url": "https://freightx.gr/reports/",
+  "source_sha256": "e07ecf5d9f8f4c16b1659e47ff699ae102df748638c938bf73fef2ad7badd8cc",
+  "observed_on": "2026-12-01",
+  "fetched_at": "2026-12-02T08:56:04.143848+00:00",
+  "series": {
+    "HS1_38": {
+      "value": "11386",
+      "unit": "USD/day",
+      "label": "Skaw/Passero–Rio/Recalada",
+      "basis_dwt_mt": 38200
+    },
+    "HS2_38": {
+      "value": "15729",
+      "unit": "USD/day",
+      "label": "Skaw/Passero–Boston/Galv.",
+      "basis_dwt_mt": 38200
+    },
+    "HS3_38": {
+      "value": "30722",
+      "unit": "USD/day",
+      "label": "Rio/Recalada–Skaw/Passero",
+      "basis_dwt_mt": 38200
+    },
+    "HS4_38": {
+      "value": "25129",
+      "unit": "USD/day",
+      "label": "US Gulf/NCSA–Skaw/Passero",
+      "basis_dwt_mt": 38200
+    },
+    "HS5_38": {
+      "value": "18169",
+      "unit": "USD/day",
+      "label": "SE Asia–Singapore/Japan",
+      "basis_dwt_mt": 38200
+    },
+    "HS6_38": {
+      "value": "18313",
+      "unit": "USD/day",
+      "label": "N China/S Korea/Japan Round",
+      "basis_dwt_mt": 38200
+    },
+    "HS7_38": {
+      "value": "20938",
+      "unit": "USD/day",
+      "label": "N China/S Korea/Japan–SE Asia",
+      "basis_dwt_mt": 38200
+    },
+    "HS7TC": {
+      "value": "19761",
+      "unit": "USD/day",
+      "label": "Timecharter Average",
+      "basis_dwt_mt": 38200
+    },
+    "S1B_63": {
+      "value": "23000",
+      "unit": "USD/day",
+      "label": "Canakkale–China/S Korea",
+      "basis_dwt_mt": 63500
+    },
+    "S1C_63": {
+      "value": "31991",
+      "unit": "USD/day",
+      "label": "US Gulf–China/S Japan",
+      "basis_dwt_mt": 63500
+    },
+    "S2_63": {
+      "value": "22413",
+      "unit": "USD/day",
+      "label": "N China–Australia/Pacific",
+      "basis_dwt_mt": 63500
+    },
+    "S3_63": {
+      "value": "23167",
+      "unit": "USD/day",
+      "label": "N China–West Africa",
+      "basis_dwt_mt": 63500
+    },
+    "S4A_63": {
+      "value": "37729",
+      "unit": "USD/day",
+      "label": "US Gulf–Skaw/Passero",
+      "basis_dwt_mt": 63500
+    },
+    "S4B_63": {
+      "value": "15725",
+      "unit": "USD/day",
+      "label": "Skaw/Passero–US Gulf",
+      "basis_dwt_mt": 63500
+    },
+    "S5_63": {
+      "value": "27281",
+      "unit": "USD/day",
+      "label": "W Africa/ECSA–N China",
+      "basis_dwt_mt": 63500
+    },
+    "S8_63": {
+      "value": "25793",
+      "unit": "USD/day",
+      "label": "S China/Indonesia–EC India",
+      "basis_dwt_mt": 63500
+    },
+    "S9_63": {
+      "value": "23978",
+      "unit": "USD/day",
+      "label": "W Africa/ECSA–Skaw",
+      "basis_dwt_mt": 63500
+    },
+    "S10_63": {
+      "value": "16379",
+      "unit": "USD/day",
+      "label": "S China/Indonesia Round",
+      "basis_dwt_mt": 63500
+    },
+    "S15_63": {
+      "value": "16089",
+      "unit": "USD/day",
+      "label": "Indian Ocean/S Africa–FE",
+      "basis_dwt_mt": 63500
+    },
+    "S11TC": {
+      "value": "22977",
+      "unit": "USD/day",
+      "label": "Timecharter Average",
+      "basis_dwt_mt": 63500
+    }
+  }
+}

@@ -10,6 +10,7 @@ export type Source = {
   status: string;
   source?: string;
   benchmark_code?: string;
+  provider?: string;
   scope?: string;
   observed_on?: string;
   description?: string;
@@ -24,7 +25,10 @@ export type Case = Fields & {
   profiles: Record<string, Fields>;
   sources: Record<string, Source>;
   fuel: Record<string, Fields>;
-  market_snapshot?: { fetched_at?: string | null };
+  market_snapshot?: {
+    fetched_at?: string | null;
+    gas_rates?: Record<string, { value: string; source_observed_on: string }>;
+  };
 };
 export type Catalog = {
   ports: Port[];
