@@ -9,6 +9,8 @@ INPUT_MESSAGES = {
     "INVALID_CARGO_OR_TOLERANCE": "Isi muatan lebih dari 0 MT dan toleransi dari 0 sampai kurang dari 100%.",
     "INVALID_PORT_TERMS_OR_RATE": "Periksa laytime terms dan isi kapasitas muat serta bongkar lebih dari 0 MT/hari.",
     "INVALID_BULK_CAPACITY": "Periksa DWT, volume palka, dan berat yang dialokasikan untuk bunker serta perlengkapan kapal.",
+    "INVALID_CARGO_CAPACITY": "Periksa DWT, kapasitas volume kapal, dan alokasi berat bunker serta perlengkapan kapal.",
+    "INVALID_STOWAGE_FACTOR": "Isi stowage factor lebih dari nol.",
     "INVALID_DRAFT_SCREEN": "Periksa batas draft pelabuhan, summer draft, dan TPC.",
     "INVALID_DISTANCE_OR_SPEED": "Isi jarak laut dan kecepatan kapal lebih dari nol.",
     "HIRE_MUST_BE_POSITIVE": "Isi tarif sewa kapal lebih dari 0 USD/hari.",

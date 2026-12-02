@@ -7,12 +7,14 @@ import { Input as TextInput } from "./ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { Select as Menu, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 
-export function Input({ label, value, change, type = "text", optional }: {
+export function Input({ label, value, change, type = "text", optional, disabled, placeholder }: {
   label: string;
   value: unknown;
   change: (value: string) => void;
   type?: string;
   optional?: boolean;
+  disabled?: boolean;
+  placeholder?: string;
 }) {
   const id = useId();
   const [editing, setEditing] = useState(false);
@@ -30,6 +32,8 @@ export function Input({ label, value, change, type = "text", optional }: {
       </label>
       <TextInput
         id={id}
+        disabled={disabled}
+        placeholder={placeholder}
         type={groupedInteger || (numeric && !editing) ? "text" : type}
         inputMode={groupedInteger ? "numeric" : numeric ? "decimal" : undefined}
         step={type === "number" ? "any" : undefined}

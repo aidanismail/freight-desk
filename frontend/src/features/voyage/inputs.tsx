@@ -29,6 +29,7 @@ export function Voyage({
   changeCommodity: (commodity: string) => void;
   changePort: (side: "load" | "discharge", newPort: Port) => void;
 }) {
+  const isGas = caseData.commodity === "ammonia";
   const field = (path: string, title: string, optional = false) => (
     <Input
       key={path}
@@ -83,7 +84,11 @@ export function Voyage({
           />
           <Input label="Muatan nominal (MT)" type="grouped-integer" value={get("cargo_mt")}
             change={(value) => edit("cargo_mt", value || null)} />
-          {caseData.commodity !== "ammonia" && field("stowage_factor_m3_mt", "Stowage factor (m³/MT)")}
+          <Input label="Stowage factor (m³/MT)" type="number"
+            value={isGas ? null : get("stowage_factor_m3_mt")}
+            disabled={isGas}
+            placeholder={isGas ? "Tidak berlaku" : undefined}
+            change={(value) => edit("stowage_factor_m3_mt", value || null)} />
           {field("tolerance_percent", "Toleransi muatan (%)")}
         </div>
         <div className="grid grid-cols-1 gap-3.5 min-[480px]:grid-cols-2">

@@ -40,6 +40,8 @@ class FreightApiTests(TestCase):
         self.assertEqual(switched.status_code, 200, switched.text)
         ammonia = switched.json()["case"]
         self.assertEqual(set(ammonia["profiles"]), {"SR", "Handy SR"})
+        ammonia.pop("stowage_factor_m3_mt")
+        ammonia.pop("sf_unit")
         for quantity, family, status in (("3000", "SR", "INPUT_ERROR"),
                                          ("4000", "Handy SR", "INPUT_ERROR"),
                                          ("15000", "Handy SR", "CAPACITY_FAIL")):
@@ -57,10 +59,12 @@ class FreightApiTests(TestCase):
         nominal = result.json()["result"]["classes"]["SR"]["nominal"]
         self.assertTrue(nominal["feasible"])
         self.assertEqual(nominal["capacity"]["limit_mt"], "3778.073")
+        self.assertIn("Volume tangki (98%)", result.json()["brief"])
         legs = {row["activity"]: row for row in nominal["ledger"]}
         self.assertEqual(legs["Laut ballast"]["days"], legs["Laut bermuatan"]["days"])
         restored = self.client.post("/api/v1/cases/commodity", json={
-            "case": ammonia, "edits": {"commodity": "urea_granular"}
+            "case": {**ammonia, "sf_unit": case["sf_unit"], "stowage_factor_m3_mt": case["stowage_factor_m3_mt"]},
+            "edits": {"commodity": "urea_granular"},
         }).json()["case"]
         self.assertEqual(restored["profiles"], normalize_inputs(case)["profiles"])
 

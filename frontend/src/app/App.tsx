@@ -147,9 +147,10 @@ export function App() {
     }
   }, [activeEntry, caseData, edits, result, marketChanged]);
   const cargo = get("cargo_mt");
+  const isGas = caseData?.commodity === "ammonia";
   const stowageFactor = get("stowage_factor_m3_mt");
   const cargoReady = Number.isFinite(Number(cargo)) && Number(cargo) >= 1;
-  const stowageReady = caseData?.commodity === "ammonia" ||
+  const stowageReady = isGas ||
     (Number.isFinite(Number(stowageFactor)) && Number(stowageFactor) > 0);
   const capacityInput =
     caseData && cargoReady && stowageReady
@@ -159,7 +160,7 @@ export function App() {
             cargo_mt: cargo,
             formula_version: caseData.formula_version,
             commodity: caseData.commodity,
-            stowage_factor_m3_mt: stowageFactor,
+            ...(!isGas && { stowage_factor_m3_mt: stowageFactor }),
             ports: Object.fromEntries(
               ["load", "discharge"].map((side) => [
                 side,

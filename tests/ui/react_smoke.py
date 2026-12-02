@@ -306,9 +306,13 @@ with patch('pilog_cfr_dss.api.main.refresh_report', return_value=freightx), patc
             ammonia_cargo.fill("3000")
             ammonia_cargo.press("Tab")
             expect(ammonia_page.get_by_label("SR (USD/hari)", exact=True)).to_be_visible()
-            expect(ammonia_page.get_by_text("Stowage factor (m³/MT)", exact=True)).to_have_count(0)
+            stowage = ammonia_page.get_by_label("Stowage factor (m³/MT)", exact=True)
+            expect(stowage).to_be_disabled()
+            expect(stowage).to_have_value("")
             ammonia_page.get_by_label("SR (USD/hari)", exact=True).fill("16000")
             ammonia_page.get_by_text("Spesifikasi dan konsumsi bahan bakar", exact=True).click()
+            expect(ammonia_page.get_by_label("Volume tangki (m³)", exact=True)).to_be_visible()
+            expect(ammonia_page.get_by_label("Volume palka (m³)", exact=True)).to_have_count(0)
             for label, value in (("Alokasi berat bunker (MT)", "300"),
                                  ("Alokasi berat constants kapal (MT)", "200")):
                 field = ammonia_page.get_by_label(label, exact=True)
@@ -319,6 +323,10 @@ with patch('pilog_cfr_dss.api.main.refresh_report', return_value=freightx), patc
             expect(ammonia_page.get_by_role("rowheader", name="Indikasi freight")).to_be_visible()
             ammonia_page.get_by_text("Rincian biaya dan toleransi", exact=True).click()
             expect(ammonia_page.get_by_role("cell", name="Laut ballast", exact=True)).to_be_visible()
+            choose.press("Space")
+            ammonia_page.get_by_role("option", name="Urea granular", exact=True).click()
+            expect(stowage).to_be_enabled()
+            expect(stowage).to_have_value("1,315")
             assert not errors, errors
             browser.close()
         print("PASS: React + FastAPI case import/export, FreightX, brief, matrix and responsive layout.")

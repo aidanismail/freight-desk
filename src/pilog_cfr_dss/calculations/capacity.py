@@ -34,19 +34,20 @@ def bulk_capacity(profile: dict, cargo: Decimal, sf: Decimal, draft_limits: list
     """Weight/volume screen and labelled linear-TPC draft approximation."""
     from pilog_cfr_dss.validation.numbers import number
     grain = number(profile["grain_m3"], "grain_m3")
-    return cargo_limits(profile, cargo, sf, grain, draft_limits)
+    if sf <= 0:
+        raise ValueError("INVALID_STOWAGE_FACTOR")
+    return cargo_limits(profile, cargo, draft_limits, usable_volume_m3=grain,
+                        required_volume_m3=cargo * sf, volume_limit_mt=grain / sf)
 
 
-def cargo_limits(profile, cargo, sf, volume_m3, draft_limits, *, certified_limit_mt=None):
+def cargo_limits(profile, cargo, draft_limits, *, usable_volume_m3, required_volume_m3,
+                 volume_limit_mt, certified_limit_mt=None):
     from pilog_cfr_dss.validation.numbers import number
-    grain = volume_m3
     dwt = number(profile["dwt_mt"], "dwt_mt")
     allowance = sum((number(profile[key], key, Decimal(0))
                      for key in ("bunkers_allowance_mt", "constants_allowance_mt")), Decimal(0))
-    if min(dwt, grain, cargo, sf) <= 0 or allowance >= dwt:
-        raise ValueError("INVALID_BULK_CAPACITY")
-    required_volume = cargo * sf
-    volume_limit = grain / sf
+    if min(dwt, usable_volume_m3, cargo) <= 0 or allowance >= dwt:
+        raise ValueError("INVALID_CARGO_CAPACITY")
     weight_limit = dwt - allowance
     limits = [number(x, "port_draft_m") for x in draft_limits if x is not None]
     reduction = Decimal(0)
@@ -57,14 +58,14 @@ def cargo_limits(profile, cargo, sf, volume_m3, draft_limits, *, certified_limit
             raise ValueError("INVALID_DRAFT_SCREEN")
         reduction = max(Decimal(0), summer - min(limits)) * 100 * tpc
     draft_limit = weight_limit - reduction
-    limits_by_basis = {"VOLUME": volume_limit, "DRAFT" if reduction > 0 else "WEIGHT": draft_limit}
+    limits_by_basis = {"VOLUME": volume_limit_mt, "DRAFT" if reduction > 0 else "WEIGHT": draft_limit}
     if certified_limit_mt is not None:
         limits_by_basis["DOCUMENTED_CARGO_LIMIT"] = number(certified_limit_mt, "batas muatan dokumen", Decimal(0))
     binding = min(limits_by_basis, key=limits_by_basis.get)
     capacity = limits_by_basis[binding]
     checks = [
         {"code": "WEIGHT", "status": "PASS" if cargo <= weight_limit else "FAIL", "limit_mt": weight_limit},
-        {"code": "VOLUME", "status": "PASS" if cargo <= volume_limit else "FAIL", "limit_mt": volume_limit},
+        {"code": "VOLUME", "status": "PASS" if cargo <= volume_limit_mt else "FAIL", "limit_mt": volume_limit_mt},
         {"code": "DRAFT", "status": ("NOT_MODELLED" if not limits else
          "FAIL" if cargo > draft_limit else "PARTIAL_ESTIMATE" if len(limits) < 2 else "ESTIMATED_PASS"),
          "limit_mt": draft_limit if limits else None},
@@ -76,7 +77,7 @@ def cargo_limits(profile, cargo, sf, volume_m3, draft_limits, *, certified_limit
     return {"feasible": cargo <= capacity, "limit_mt": capacity,
             "binding": binding,
             "excess_mt": max(Decimal(0), cargo - max(Decimal(0), capacity)),
-            "hold_utilisation_percent": required_volume / grain * 100,
+            "hold_utilisation_percent": required_volume_m3 / usable_volume_m3 * 100,
             "cargo_headroom_mt": max(Decimal(0), capacity - cargo),
-            "volume_required_m3": required_volume, "checks": checks,
+            "volume_required_m3": required_volume_m3, "checks": checks,
             "draft_method": "linear_TPC_screen_not_loading_approval" if limits else "not_modelled"}

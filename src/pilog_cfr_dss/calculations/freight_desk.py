@@ -1,4 +1,4 @@
-"""Deterministic cost-based dry-bulk calculator shared by UI, CLI and matrix."""
+"""Deterministic dry-bulk and ammonia calculator shared by UI, CLI and matrix."""
 from decimal import Decimal, ROUND_CEILING, localcontext
 import json
 from pilog_cfr_dss.calculations.capacity import bulk_capacity, cargo_limits
@@ -35,6 +35,8 @@ def _activity(name, days, hire_rate, vlsfo_rate, lsmgo_rate, prices, port_da=ZER
 
 def ammonia_volume_limit(profile):
     tank = number(profile["tank_m3"], "volume tangki") * Decimal(GAS_FILL_FRACTION)
+    if tank <= 0:
+        raise ValueError("INVALID_RANGE:volume tangki")
     volume_limit = tank * Decimal(AMMONIA_DENSITY_MT_M3)
     documented = profile.get("ammonia_cargo_limit_mt")
     limit = min(volume_limit, number(documented)) if documented is not None else volume_limit
@@ -45,8 +47,9 @@ def cargo_capacity(case, profile, quantity):
     drafts = [case["ports"][side]["draft_limit_m"] for side in ("load", "discharge")]
     if case.get("commodity") == AMMONIA:
         tank, _ = ammonia_volume_limit(profile)
-        sf = Decimal(1) / Decimal(AMMONIA_DENSITY_MT_M3)
-        return cargo_limits(profile, quantity, sf, tank, drafts,
+        density = Decimal(AMMONIA_DENSITY_MT_M3)
+        return cargo_limits(profile, quantity, drafts, usable_volume_m3=tank,
+                            required_volume_m3=quantity / density, volume_limit_mt=tank * density,
                             certified_limit_mt=profile["ammonia_cargo_limit_mt"])
     return bulk_capacity(profile, quantity, number(case["stowage_factor_m3_mt"], "SF"), drafts)
 
@@ -175,7 +178,8 @@ def calculate(case, *, vessel_class=None):
     if (case.get("formula_version") not in ("FD.1", "FD.2", *CLASS_HIRE_FORMULAS)
             or case.get("terms_snapshot") != json.loads(json.dumps(expected_terms))):
         raise ValueError("FORMULA_OR_TERMS_VERSION_MISMATCH")
-    if case.get("currency") != "USD" or case.get("sf_unit") != "m3/MT":
+    if (case.get("currency") != "USD"
+            or (case.get("commodity") != AMMONIA and case.get("sf_unit") != "m3/MT")):
         raise ValueError("INCOMPATIBLE_CASE_UNITS")
     if (case.get("commodity") not in COMMODITIES or set(case["profiles"]) != set(vessel_families(case))
             or (case.get("commodity") == AMMONIA and case["formula_version"] != FORMULA)):
