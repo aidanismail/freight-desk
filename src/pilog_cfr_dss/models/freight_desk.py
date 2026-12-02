@@ -3,16 +3,24 @@ SCHEMA = "PILOG-FREIGHT.1"
 FORMULA = "FD.4"
 LEGACY_VESSELS = ("Handysize", "Supramax")
 DRY_VESSELS = (*LEGACY_VESSELS, "Ultramax")
+GAS_VESSELS = ("SR", "Handy SR")
+VESSEL_CLASSES = (*DRY_VESSELS, *GAS_VESSELS)
+AMMONIA = "ammonia"
+AMMONIA_DENSITY_MT_M3 = "0.684"
+GAS_FILL_FRACTION = "0.98"
 CLASS_HIRE_FORMULAS = ("FD.3", FORMULA)
 
 
 def vessel_families(case):
-    return DRY_VESSELS if case.get("formula_version") == FORMULA else LEGACY_VESSELS
+    if case.get("formula_version") != FORMULA:
+        return LEGACY_VESSELS
+    return GAS_VESSELS if case.get("commodity") == AMMONIA else DRY_VESSELS
 
 COMMODITIES = {
     "urea_granular": "Urea granular",
     "ammonium_sulphate": "Ammonium sulphate / ZA",
     "ammonium_chloride": "Ammonium chloride",
+    AMMONIA: "Amonia",
 }
 # Exclusions are local weekday/minute boundaries; Monday=0, Sunday=6.
 # Factors are source observations, not universal contractual coefficients.

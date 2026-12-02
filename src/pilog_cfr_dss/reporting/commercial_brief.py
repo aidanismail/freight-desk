@@ -9,7 +9,7 @@ def clean(value):
 
 STATUS = {"PASS": "Lolos", "FAIL": "Tidak lolos", "NOT_MODELLED": "Belum dimodelkan",
           "ESTIMATED_PASS": "Lolos pendekatan TPC", "PARTIAL_ESTIMATE": "Batas satu port saja"}
-CHECK = {"WEIGHT": "Berat", "VOLUME": "Ruang palka", "DRAFT": "Draft"}
+CHECK = {"WEIGHT": "Berat", "VOLUME": "Ruang palka", "DRAFT": "Draft", "DOCUMENTED_CARGO_LIMIT": "Batas muatan dari dokumen"}
 
 
 def commercial_brief(result):
@@ -17,6 +17,7 @@ def commercial_brief(result):
     load, discharge = case["ports"]["load"], case["ports"]["discharge"]
     route = " → ".join(", ".join(clean(port[key]) for key in ("name", "country") if port[key])
                        for port in (load, discharge))
+    checks_labels = {**CHECK, "VOLUME": "Volume tangki (98%)"} if case["commodity"] == "ammonia" else CHECK
     candidates = [result["classes"][name]["nominal"] for name in rec["selected"]]
     lines = ["# Commercial Brief", "",
         f"**{route}** · {COMMODITIES[case['commodity']]} · {n(case['cargo_mt'])} MT",
@@ -79,13 +80,13 @@ def commercial_brief(result):
         if checks:
             lines += ["| Pemeriksaan | Status | Batas (MT) |", "|---|---|---:|"]
             for check in checks:
-                lines.append(f"| {CHECK[check['code']]} | {STATUS[check['status']]} | {n(check.get('limit_mt'))} |")
+                lines.append(f"| {checks_labels[check['code']]} | {STATUS[check['status']]} | {n(check.get('limit_mt'))} |")
             lines.append("")
         if row.get("error"):
             lines += [f"{name} · {input_message(row['error'])}", ""]
     for row in candidates:
         cap = row["capacity"]
-        lines.append(f"- {row['vessel_class']}: batas muatan terhitung {n(cap['limit_mt'])} MT; pembatas {CHECK[cap['binding']]}.")
+        lines.append(f"- {row['vessel_class']}: batas muatan terhitung {n(cap['limit_mt'])} MT; pembatas {checks_labels[cap['binding']]}.")
         if not result["classes"][row["vessel_class"]]["maximum"]["feasible"]:
             lines.append("  Batasi jumlah muatan yang ditawarkan atau gunakan kelas kapal yang memenuhi batas atas toleransi.")
         if cap["checks"][2]["status"] == "NOT_MODELLED":

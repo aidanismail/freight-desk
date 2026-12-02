@@ -1,0 +1,34 @@
+{
+  "SR": {
+    "vessel": "Epsilongas",
+    "source": "TBA Form C - Ammonia.pdf, hlm. 1–4",
+    "source_sha256": "d2af06bffb475e7fdd045d59fc3f44c7750a54c523d010e9ec289d92d224b37a",
+    "technical_reference": "https://chandrashipping.com/en/fleets/gas-rosea",
+    "spec": {
+      "tank_m3": "5657.730",
+      "ammonia_cargo_limit_mt": "3778.073",
+      "dwt_mt": "6175",
+      "summer_draft_m": "7.74",
+      "speed_knots": "14.5",
+      "ballast_speed_knots": "14.5"
+    },
+    "assumptions": {
+      "sea_vlsfo_mt_day": "14",
+      "sea_lsmgo_mt_day": "3",
+      "ballast_vlsfo_mt_day": "14",
+      "ballast_lsmgo_mt_day": "3",
+      "port_vlsfo_mt_day": "0",
+      "port_lsmgo_mt_day": "6"
+    },
+    "assumptions_basis": "Estimasi dari Form C: konsumsi mesin utama 14 MT/hari dianggap VLSFO; auxiliary 3–6 MT/hari LSMGO. Laju dan konsumsi yang sama dipakai sebagai estimasi untuk ballast."
+  },
+  "Handy SR": {
+    "vessel": "Navigator Yauza",
+    "source": "https://www.sec.gov/Archives/edgar/data/1581804/000162828026017320/nvgs-20251231.htm",
+    "technical_reference": "https://navigatorgas.com/our-services/fleet/",
+    "spec": {
+      "tank_m3": "22000"
+    },
+    "assumptions": {}
+  }
+}

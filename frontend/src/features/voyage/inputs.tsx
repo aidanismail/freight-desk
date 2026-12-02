@@ -19,12 +19,14 @@ export function Voyage({
   catalog,
   get,
   edit,
-  changePort
+  changePort,
+  changeCommodity
 }: {
   caseData: Case;
   catalog: Catalog;
   get: (path: string) => unknown;
   edit: Edit;
+  changeCommodity: (commodity: string) => void;
   changePort: (side: "load" | "discharge", newPort: Port) => void;
 }) {
   const field = (path: string, title: string, optional = false) => (
@@ -77,11 +79,11 @@ export function Voyage({
             label="Komoditas"
             options={catalog.commodities}
             value={String(get("commodity"))}
-            change={(value) => edit("commodity", value)}
+            change={changeCommodity}
           />
           <Input label="Muatan nominal (MT)" type="grouped-integer" value={get("cargo_mt")}
             change={(value) => edit("cargo_mt", value || null)} />
-          {field("stowage_factor_m3_mt", "Stowage factor (m³/MT)")}
+          {caseData.commodity !== "ammonia" && field("stowage_factor_m3_mt", "Stowage factor (m³/MT)")}
           {field("tolerance_percent", "Toleransi muatan (%)")}
         </div>
         <div className="grid grid-cols-1 gap-3.5 min-[480px]:grid-cols-2">

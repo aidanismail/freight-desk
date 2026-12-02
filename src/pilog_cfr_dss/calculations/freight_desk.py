@@ -1,12 +1,15 @@
 """Deterministic cost-based dry-bulk calculator shared by UI, CLI and matrix."""
 from decimal import Decimal, ROUND_CEILING, localcontext
 import json
-from pilog_cfr_dss.calculations.capacity import bulk_capacity
+from pilog_cfr_dss.calculations.capacity import bulk_capacity, cargo_limits
 from pilog_cfr_dss.calculations.voyage_days import sea_days
 from pilog_cfr_dss.calculations.costs import daily_cost_usd
 from pilog_cfr_dss.calculations.fuel import fuel_cost_usd, sea_fuel_mt
 from pilog_cfr_dss.calculations.port_time import advance, port_duration
-from pilog_cfr_dss.models.freight_desk import CLASS_HIRE_FORMULAS, COMMODITIES, SCHEMA, terms_catalog, vessel_families
+from pilog_cfr_dss.models.freight_desk import (
+    AMMONIA, AMMONIA_DENSITY_MT_M3, CLASS_HIRE_FORMULAS, COMMODITIES, FORMULA,
+    GAS_FILL_FRACTION, SCHEMA, terms_catalog, vessel_families,
+)
 from pilog_cfr_dss.validation.numbers import number, timestamp
 
 ZERO = Decimal(0)
@@ -30,25 +33,50 @@ def _activity(name, days, hire_rate, vlsfo_rate, lsmgo_rate, prices, port_da=ZER
             "total_usd": hire + fuel + port_da + extra}
 
 
+def ammonia_volume_limit(profile):
+    tank = number(profile["tank_m3"], "volume tangki") * Decimal(GAS_FILL_FRACTION)
+    volume_limit = tank * Decimal(AMMONIA_DENSITY_MT_M3)
+    documented = profile.get("ammonia_cargo_limit_mt")
+    limit = min(volume_limit, number(documented)) if documented is not None else volume_limit
+    return tank, limit
+
+
 def cargo_capacity(case, profile, quantity):
-    return bulk_capacity(profile, quantity, number(case["stowage_factor_m3_mt"], "SF"),
-                         [case["ports"][side]["draft_limit_m"] for side in ("load", "discharge")])
+    drafts = [case["ports"][side]["draft_limit_m"] for side in ("load", "discharge")]
+    if case.get("commodity") == AMMONIA:
+        tank, _ = ammonia_volume_limit(profile)
+        sf = Decimal(1) / Decimal(AMMONIA_DENSITY_MT_M3)
+        return cargo_limits(profile, quantity, sf, tank, drafts,
+                            certified_limit_mt=profile["ammonia_cargo_limit_mt"])
+    return bulk_capacity(profile, quantity, number(case["stowage_factor_m3_mt"], "SF"), drafts)
 
 
 def screen_nominal_vessel(case, quantity):
+    limit = None
     for family in vessel_families(case):
         try:
-            capacity = cargo_capacity(case, case["profiles"][family], quantity)
+            profile = case["profiles"][family]
+            if case.get("commodity") == AMMONIA:
+                _, limit = ammonia_volume_limit(profile)
+                if quantity > limit:
+                    continue
+            capacity = cargo_capacity(case, profile, quantity)
         except (ValueError, KeyError, TypeError):
             # An invalid Handysize profile is not proof that a larger ship is necessary.
             return {"vessel_class": family, "status": "INPUT_ERROR"}
+        limit = capacity["limit_mt"]
         if capacity["feasible"]:
             return {"vessel_class": family, "status": "FITS", "limit_mt": capacity["limit_mt"]}
-    return {"vessel_class": family, "status": "CAPACITY_FAIL", "limit_mt": capacity["limit_mt"]}
+    return {"vessel_class": family, "status": "CAPACITY_FAIL", "limit_mt": limit}
 
 
 def _scenario(case, family, profile, quantity, prices):
     load, discharge = case["ports"]["load"], case["ports"]["discharge"]
+    if case.get("commodity") == AMMONIA:
+        _, limit = ammonia_volume_limit(profile)
+        if quantity > limit:
+            return {"vessel_class": family, "cargo_mt": quantity, "feasible": False, "ledger": [],
+                    "status": "CAPACITY_FAIL", "capacity": {"limit_mt": limit, "excess_mt": quantity - limit}}
     cap = cargo_capacity(case, profile, quantity)
     result = {"vessel_class": family, "cargo_mt": quantity, "capacity": cap,
               "feasible": cap["feasible"], "ledger": [], "status": "CAPACITY_FAIL" if not cap["feasible"] else "CALCULATED"}
@@ -91,6 +119,13 @@ def _scenario(case, family, profile, quantity, prices):
                          number(profile["sea_vlsfo_mt_day"], "sea_vlsfo_mt_day", ZERO),
                          number(profile["sea_lsmgo_mt_day"], "sea_lsmgo_mt_day", ZERO), prices))
     delay = number(case["bunker_delay_days"], "bunker_delay_days", ZERO)
+    return_days = ZERO
+    if case["commodity"] == AMMONIA:
+        return_days = sea_days(number(case["distance_nm"], "distance_nm"),
+                               number(profile["ballast_speed_knots"], "kecepatan ballast"))
+        ledger.append(_activity("Laut ballast", return_days, hire,
+                                number(profile["ballast_vlsfo_mt_day"], "VLSFO ballast", ZERO),
+                                number(profile["ballast_lsmgo_mt_day"], "LSMGO ballast", ZERO), prices))
     if delay:
         ledger.append(_activity("Bunker delay", delay, hire, port_v, port_m, prices))
     extra = ZERO
@@ -118,7 +153,7 @@ def _scenario(case, family, profile, quantity, prices):
                       "surplus_usd": surplus, "tce_usd_day": (revenue - expenses) / days,
                       "rate_change_to_break_even": max(ZERO, minimum - rate),
                       "shortfall_usd": max(ZERO, -surplus)}
-    result.update(ledger=ledger, port_times=port_times, days=days, sea_days=sea, hire_rate_usd_day=hire, hire_usd=hire_total,
+    result.update(ledger=ledger, port_times=port_times, days=days, sea_days=sea + return_days, hire_rate_usd_day=hire, hire_usd=hire_total,
                   voyage_expenses_usd=expenses, total_usd=total, freight_usd_mt=freight,
                   minimum_offer_usd_mt=minimum, commercial=commercial, timeline=dates,
                   bunker_usd=sum((x["bunker_usd"] for x in ledger), ZERO),
@@ -142,7 +177,8 @@ def calculate(case, *, vessel_class=None):
         raise ValueError("FORMULA_OR_TERMS_VERSION_MISMATCH")
     if case.get("currency") != "USD" or case.get("sf_unit") != "m3/MT":
         raise ValueError("INCOMPATIBLE_CASE_UNITS")
-    if case.get("commodity") not in COMMODITIES or set(case["profiles"]) != set(vessel_families(case)):
+    if (case.get("commodity") not in COMMODITIES or set(case["profiles"]) != set(vessel_families(case))
+            or (case.get("commodity") == AMMONIA and case["formula_version"] != FORMULA)):
         raise ValueError("UNSUPPORTED_COMMODITY_OR_CLASS")
     if case["formula_version"] in CLASS_HIRE_FORMULAS:
         if not all("hire_usd_day" in profile for profile in case["profiles"].values()):

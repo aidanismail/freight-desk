@@ -31,6 +31,38 @@ class FreightApiTests(TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()["case"]
 
+    def test_ammonia_uses_98_percent_tanks_and_costs_a_return_leg(self):
+        case = self.market_case()
+        switched = self.client.post("/api/v1/cases/commodity", json={
+            "case": case, "edits": {"commodity": "ammonia", "cargo_mt": "3000"},
+        })
+        self.assertEqual(switched.status_code, 200, switched.text)
+        ammonia = switched.json()["case"]
+        self.assertEqual(set(ammonia["profiles"]), {"SR", "Handy SR"})
+        for quantity, family, status in (("3000", "SR", "INPUT_ERROR"),
+                                         ("4000", "Handy SR", "INPUT_ERROR"),
+                                         ("15000", "Handy SR", "CAPACITY_FAIL")):
+            screen = self.client.post("/api/v1/cases/vessel-screen", json={
+                "case": ammonia, "edits": {"cargo_mt": quantity}
+            }).json()
+            self.assertEqual((screen["vessel_class"], screen["status"]), (family, status))
+        self.assertEqual(screen["limit_mt"], "14747.04000")
+        result = self.client.post("/api/v1/evaluate", json={"case": ammonia, "edits": {
+            "profiles.SR.hire_usd_day": "16000",
+            "profiles.SR.bunkers_allowance_mt": "300",
+            "profiles.SR.constants_allowance_mt": "200",
+        }})
+        self.assertEqual(result.status_code, 200, result.text)
+        nominal = result.json()["result"]["classes"]["SR"]["nominal"]
+        self.assertTrue(nominal["feasible"])
+        self.assertEqual(nominal["capacity"]["limit_mt"], "3778.073")
+        legs = {row["activity"]: row for row in nominal["ledger"]}
+        self.assertEqual(legs["Laut ballast"]["days"], legs["Laut bermuatan"]["days"])
+        restored = self.client.post("/api/v1/cases/commodity", json={
+            "case": ammonia, "edits": {"commodity": "urea_granular"}
+        }).json()["case"]
+        self.assertEqual(restored["profiles"], normalize_inputs(case)["profiles"])
+
     def test_import_evaluate_and_export(self):
         case = self.opened()
         response = self.client.post("/api/v1/evaluate", json={"case": case})

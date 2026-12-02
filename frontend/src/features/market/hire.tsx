@@ -17,6 +17,13 @@ const PROFILE: [string, string][] = [
   ["bunkers_allowance_mt", "Alokasi berat bunker (MT)"],
   ["constants_allowance_mt", "Alokasi berat constants kapal (MT)"]
 ];
+const GAS_PROFILE: [string, string][] = [
+  ["tank_m3", "Volume tangki (m³)"],
+  ["ammonia_cargo_limit_mt", "Batas muat NH₃ dari dokumen (MT)"],
+  ["ballast_speed_knots", "Kecepatan ballast (knot)"],
+  ["ballast_vlsfo_mt_day", "VLSFO ballast (MT/hari)"],
+  ["ballast_lsmgo_mt_day", "LSMGO ballast (MT/hari)"]
+];
 
 export function Hire({
   caseData,
@@ -50,10 +57,15 @@ export function Hire({
       const basis = source.scope === "class_average" ? " · Rata-rata kelas" : "";
       return `FIS · ${source.benchmark_code}${source.observed_on ? " · " + source.observed_on : ""}${basis}`;
     }
+    if (source?.status === "unavailable") return "Isi tarif sewa kapal";
     return source?.status === "historical_replay"
       ? "Nilai dari paket historis"
       : "Nilai awal untuk estimasi";
   };
+  const isGas = caseData.commodity === "ammonia";
+  const fields = isGas
+    ? [...GAS_PROFILE, ...PROFILE.filter(([key]) => key !== "grain_m3")]
+    : PROFILE;
   const hirePath = "hire_usd_day" in caseData.profiles[family]
     ? `profiles.${family}.hire_usd_day` : "hire_usd_day";
   return (
@@ -78,7 +90,7 @@ export function Hire({
       <details>
         <summary>Spesifikasi dan konsumsi bahan bakar</summary>
         <div className="grid grid-cols-1 gap-3.5 min-[420px]:grid-cols-2 lg:grid-cols-3 [&>*]:min-w-0">
-          {PROFILE.map(([key, label]) => field(`profiles.${family}.${key}`, label))}
+          {fields.map(([key, label]) => field(`profiles.${family}.${key}`, label))}
         </div>
       </details>
     </section>

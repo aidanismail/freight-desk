@@ -5,7 +5,9 @@ from hashlib import sha256
 import json
 from pathlib import Path
 from uuid import uuid4
-from pilog_cfr_dss.models.freight_desk import SCHEMA, FORMULA, CLASS_HIRE_FORMULAS, TERMS, TERMS_VERSION, DRY_VESSELS
+from pilog_cfr_dss.models.freight_desk import (
+    AMMONIA, CLASS_HIRE_FORMULAS, COMMODITIES, DRY_VESSELS, FORMULA, SCHEMA, TERMS, TERMS_VERSION,
+)
 from pilog_cfr_dss.calculations.freight_desk import calculate, freight_delta
 from pilog_cfr_dss.sources.baltic_profiles import read_snapshot
 from pilog_cfr_dss.sources.route_distance import distance
@@ -71,12 +73,9 @@ def sync_fearnpulse(case, market, *, include_legacy_bunkers=True):
         }
 
 
-def default_case(root: Path, market: dict, bunker_market=None):
-    if not market:
-        raise ValueError("MARKET_SNAPSHOT_REQUIRED")
-    catalog_dir = root / "data/catalogs"
-    voyage = json.loads((catalog_dir / "voyage-defaults.json").read_text(encoding="utf-8"))["voyages"][0]
-    vessels = json.loads((catalog_dir / "vessel-profiles.json").read_text(encoding="utf-8"))["profiles"]
+def dry_profiles(root: Path):
+    path = root / "data/catalogs/vessel-profiles.json"
+    vessels = json.loads(path.read_text(encoding="utf-8"))["profiles"]
     baltic = read_snapshot()
     profiles = {}
     provenance = {}
@@ -105,6 +104,67 @@ def default_case(root: Path, market: dict, bunker_market=None):
                           "workbook_assumption" if key in ("port_lsmgo_mt_day", "bunkers_allowance_mt", "constants_allowance_mt") else "source_specification",
                 "original": fields[key], "sha256": supplemental["source_sha256"] if key in (
                     "port_lsmgo_mt_day", "bunkers_allowance_mt", "constants_allowance_mt") else None}
+    return profiles, provenance, baltic
+
+
+def gas_profiles(root: Path):
+    path = root / "data/catalogs/gas-vessel-profiles.json"
+    catalog = json.loads(path.read_text(encoding="utf-8"))
+    profiles, sources = {}, {}
+    for family, entry in catalog.items():
+        fields = dict.fromkeys((
+            "dwt_mt", "summer_draft_m", "tpc_mt_cm", "bunkers_allowance_mt", "constants_allowance_mt",
+            "tank_m3", "ammonia_cargo_limit_mt", "speed_knots", "ballast_speed_knots", "sea_vlsfo_mt_day",
+            "sea_lsmgo_mt_day", "ballast_vlsfo_mt_day", "ballast_lsmgo_mt_day", "port_vlsfo_mt_day",
+            "port_lsmgo_mt_day", "hire_usd_day",
+        ))
+        fields.update(entry["spec"])
+        fields.update(entry["assumptions"])
+        profiles[family] = fields
+        for key, value in fields.items():
+            estimated = key in entry["assumptions"]
+            sources[f"profiles.{family}.{key}"] = {
+                "original": value,
+                "status": "default_assumption" if estimated else "source_specification" if value is not None else "unavailable",
+                "source": entry.get("assumptions_basis") if estimated else entry["source"],
+                "sha256": entry.get("source_sha256"),
+            }
+    return profiles, sources, {
+        "source_url": "https://navigatorgas.com/our-services/fleet/",
+        "document_version": "GAS.1",
+        "vessels": {family: entry["vessel"] for family, entry in catalog.items()},
+    }
+
+
+def set_commodity(case, commodity, root):
+    if commodity not in COMMODITIES:
+        raise ValueError("UNSUPPORTED_COMMODITY_OR_CLASS")
+    previous = case["commodity"]
+    case["commodity"] = commodity
+    if (previous == AMMONIA) == (commodity == AMMONIA):
+        return
+    gas = commodity == AMMONIA
+    drafts = case.setdefault("vessel_drafts", {})
+    drafts["dry" if gas else "gas"] = {
+        "profiles": case["profiles"], "profile_source": case["profile_source"],
+        "formula_version": case["formula_version"],
+        "sources": {k: v for k, v in case["sources"].items() if k.startswith("profiles.")},
+    }
+    draft = drafts.pop("gas" if gas else "dry", None)
+    if draft is None:
+        profiles, sources, reference = gas_profiles(root) if gas else dry_profiles(root)
+        draft = {"profiles": profiles, "profile_source": reference, "formula_version": FORMULA, "sources": sources}
+    case["sources"] = {k: v for k, v in case["sources"].items() if not k.startswith("profiles.")}
+    case["sources"].update(draft["sources"])
+    case.update({k: draft[k] for k in ("profiles", "profile_source", "formula_version")})
+
+
+def default_case(root: Path, market: dict, bunker_market=None):
+    if not market:
+        raise ValueError("MARKET_SNAPSHOT_REQUIRED")
+    catalog_dir = root / "data/catalogs"
+    voyage = json.loads((catalog_dir / "voyage-defaults.json").read_text(encoding="utf-8"))["voyages"][0]
+    profiles, provenance, baltic = dry_profiles(root)
     vf = voyage["fields"]
     port_defaults = {}
     for side, name_key, rate_key in (("load", "loading_port", "loading_rate_mt_day"),
@@ -156,7 +216,7 @@ def default_case(root: Path, market: dict, bunker_market=None):
 
 
 def apply_fis(case, snapshot, *, preserve_replay=False):
-    if snapshot is None or case["formula_version"] not in CLASS_HIRE_FORMULAS:
+    if snapshot is None or case["commodity"] == AMMONIA or case["formula_version"] not in CLASS_HIRE_FORMULAS:
         return
     case["hire_snapshot"] = snapshot
     for family, profile in case["profiles"].items():

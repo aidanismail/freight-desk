@@ -16,11 +16,11 @@ from pydantic import BaseModel, Field
 
 from pilog_cfr_dss.application.freight_desk import (
     apply_fis, case_name, default_case, evaluate, export_case, import_case, matrix,
-    override, select_terms, serializable, sync_bunker, sync_fearnpulse, update_route,
+    override, select_terms, serializable, set_commodity, sync_bunker, sync_fearnpulse, update_route,
 )
 from pilog_cfr_dss.calculations.freight_desk import screen_nominal_vessel
 from pilog_cfr_dss.calculations.port_time import working_windows
-from pilog_cfr_dss.models.freight_desk import COMMODITIES, DRY_VESSELS, SCHEMA, TERMS, terms_label
+from pilog_cfr_dss.models.freight_desk import AMMONIA, COMMODITIES, VESSEL_CLASSES, SCHEMA, TERMS, terms_label
 from pilog_cfr_dss.reporting.commercial_brief import commercial_brief
 from pilog_cfr_dss.reporting.formatting import input_message
 from pilog_cfr_dss.sources.baltic_profiles import URL as BALTIC_URL, verify_benchmarks
@@ -42,11 +42,12 @@ PORT_FIELDS = {"rate_mt_day", "terms", "time_basis", "draft_limit_m", "port_da_u
                "time_margin_percent", "waiting_days", "calendar"}
 PROFILE_FIELDS = {"hire_usd_day", "dwt_mt", "speed_knots", "sea_vlsfo_mt_day", "sea_lsmgo_mt_day",
                   "summer_draft_m", "grain_m3", "tpc_mt_cm", "port_vlsfo_mt_day", "port_lsmgo_mt_day",
-                  "bunkers_allowance_mt", "constants_allowance_mt"}
+                  "bunkers_allowance_mt", "constants_allowance_mt", "tank_m3", "ammonia_cargo_limit_mt",
+                  "ballast_speed_knots", "ballast_vlsfo_mt_day", "ballast_lsmgo_mt_day"}
 FIELDS = {"commodity", "cargo_mt", "stowage_factor_m3_mt", "tolerance_percent", "distance_nm", "start_at",
           "bunker_delay_days", "selling_freight_usd_mt", "hire_usd_day", "other_costs", "fuel.VLSFO.value", "fuel.LSMGO.value"}
 FIELDS |= {f"ports.{side}.{key}" for side in ("load", "discharge") for key in PORT_FIELDS}
-FIELDS |= {f"profiles.{family}.{key}" for family in DRY_VESSELS for key in PROFILE_FIELDS}
+FIELDS |= {f"profiles.{family}.{key}" for family in VESSEL_CLASSES for key in PROFILE_FIELDS}
 
 # Input precision applies to calculations as well as the form. Unlisted fields retain their original precision.
 INPUT_PRECISION = {
@@ -58,9 +59,9 @@ for _side in ("load", "discharge"):
     for _name, _digits in {"rate_mt_day": 0, "port_da_usd": 0, "time_margin_percent": 0,
                             "waiting_days": 1, "allowance_days": 1}.items():
         INPUT_PRECISION[f"ports.{_side}.{_name}"] = _digits
-for _family in DRY_VESSELS:
+for _family in VESSEL_CLASSES:
     for _name, _digits in {"hire_usd_day": 0, "dwt_mt": 0, "grain_m3": 0,
-                            "speed_knots": 1, "constants_allowance_mt": 1}.items():
+                            "speed_knots": 1, "ballast_speed_knots": 1, "constants_allowance_mt": 1}.items():
         INPUT_PRECISION[f"profiles.{_family}.{_name}"] = _digits
 
 
@@ -98,7 +99,7 @@ class CaseRequest(BaseModel):
 
 
 class EvaluationRequest(CaseRequest):
-    vessel_class: Literal["auto", "Handysize", "Supramax", "Ultramax"] = "auto"
+    vessel_class: Literal["auto", "Handysize", "Supramax", "Ultramax", "SR", "Handy SR"] = "auto"
 
 
 class RouteRequest(CaseRequest):
@@ -109,16 +110,16 @@ class RouteRequest(CaseRequest):
 class MatrixRequest(CaseRequest):
     origins: list[tuple[str, str]] = Field(min_length=1, max_length=25)
     destinations: list[tuple[str, str]] = Field(min_length=1, max_length=25)
-    family: Literal["Handysize", "Supramax", "Ultramax"]
+    family: Literal["Handysize", "Supramax", "Ultramax", "SR", "Handy SR"]
     quantity_basis: Literal["minimum", "nominal", "maximum"] = "nominal"
     port_overrides: list[tuple[str, str, str, dict]] = Field(default_factory=list, max_length=50)
 
 
-def editable_case(request):
+def editable_case(request, root=ROOT):
     case = deepcopy(request.case)
     case.pop("risk_assessment", None)
     for path, value in request.edits.items():
-        if path == "risk_assessment":
+        if path in {"risk_assessment", "commodity"}:
             continue
         if path == "case_name":
             name = case_name(value)
@@ -140,6 +141,8 @@ def editable_case(request):
                     raise ValueError("Tanggal libur kalender tidak valid.")
                 value = {**value, "holidays": [day.strip() for day in holidays if day.strip()]}
             override(case, path, value, force=path.endswith(".hire_usd_day"))
+    if "commodity" in request.edits:
+        set_commodity(case, request.edits["commodity"], root)
     return normalize_inputs(case)
 
 
@@ -235,7 +238,8 @@ def refresh_case_market(case, root):
         saved = case.get("hire_snapshot") or {}
         if fis and fis["observed_on"] >= saved.get("observed_on", ""):
             apply_fis(case, fis, preserve_replay=True)
-        case["profile_source"]["live_verification"] = baltic.result()
+        if case["commodity"] != AMMONIA:
+            case["profile_source"]["live_verification"] = baltic.result()
     return normalize_inputs(case), fallback
 
 
@@ -271,16 +275,22 @@ def create_app(root=ROOT):
     @app.post("/api/v1/cases/refresh-market")
     def refresh_market(payload: CaseRequest, response: Response):
         response.headers["Cache-Control"] = "no-store"
-        case = editable_case(payload)
+        case = editable_case(payload, root)
         prices = applied_market_prices(case)
         case, fallback = refresh_case_market(case, root)
         return {"case": serializable(case), "market_fallback": fallback,
                 "prices_changed": prices != applied_market_prices(case),
                 "market": serializable(market_context(case))}
 
+    @app.post("/api/v1/cases/commodity")
+    def change_commodity(payload: CaseRequest):
+        case = editable_case(payload, root)
+        apply_fis(case, latest_report(root))
+        return {"case": serializable(case)}
+
     @app.post("/api/v1/cases/route")
     def change_route(payload: RouteRequest):
-        case = editable_case(payload)
+        case = editable_case(payload, root)
         changed = False
         for side, chosen in (("load", payload.load), ("discharge", payload.discharge)):
             if chosen not in port_list:
@@ -304,7 +314,7 @@ def create_app(root=ROOT):
 
     @app.post("/api/v1/evaluate")
     def run(payload: EvaluationRequest):
-        case = editable_case(payload)
+        case = editable_case(payload, root)
         if any(not case["fuel"][grade].get("value") for grade in GRADES):
             raise ValueError("Isi harga VLSFO dan LSMGO sebelum menghitung freight.")
         result = evaluate(case, vessel_class=payload.vessel_class)
@@ -313,10 +323,11 @@ def create_app(root=ROOT):
 
     @app.post("/api/v1/cases/vessel-screen")
     def vessel_screen(payload: CaseRequest):
-        case = editable_case(payload)
+        case = editable_case(payload, root)
         try:
             cargo_mt = number(case.get("cargo_mt"), "muatan nominal")
-            stowage_factor = number(case.get("stowage_factor_m3_mt"), "stowage factor")
+            stowage_factor = (Decimal(1) if case.get("commodity") == AMMONIA
+                              else number(case.get("stowage_factor_m3_mt"), "stowage factor"))
         except ValueError:
             return None
         if cargo_mt <= 0 or stowage_factor <= 0:
@@ -327,7 +338,7 @@ def create_app(root=ROOT):
     def spread(payload: MatrixRequest):
         if any(port not in port_list for port in payload.origins + payload.destinations):
             raise ValueError("Pelabuhan matrix tidak ditemukan dalam katalog.")
-        case = editable_case(payload)
+        case = editable_case(payload, root)
         overrides = {(side, name, country): values for side, name, country, values in payload.port_overrides}
         @lru_cache
         def lookup(market):
@@ -360,7 +371,7 @@ def create_app(root=ROOT):
 
     @app.post("/api/v1/cases/export")
     def save_case(payload: CaseRequest):
-        case = import_case(export_case(editable_case(payload)))
+        case = import_case(export_case(editable_case(payload, root)))
         return Response(export_case(case), media_type="application/json",
                         headers={"Content-Disposition": 'attachment; filename="freight-case.json"'})
 

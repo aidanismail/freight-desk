@@ -38,7 +38,9 @@ const capacityFields = [
   "summer_draft_m",
   "tpc_mt_cm",
   "bunkers_allowance_mt",
-  "constants_allowance_mt"
+  "constants_allowance_mt",
+  "tank_m3",
+  "ammonia_cargo_limit_mt"
 ];
 
 type CaseResponse = { case: Case; market_fallback: boolean };
@@ -151,8 +153,8 @@ export function App() {
   const cargo = get("cargo_mt");
   const stowageFactor = get("stowage_factor_m3_mt");
   const cargoReady = Number.isFinite(Number(cargo)) && Number(cargo) >= 1;
-  const stowageReady =
-    Number.isFinite(Number(stowageFactor)) && Number(stowageFactor) > 0;
+  const stowageReady = caseData?.commodity === "ammonia" ||
+    (Number.isFinite(Number(stowageFactor)) && Number(stowageFactor) > 0);
   const capacityInput =
     caseData && cargoReady && stowageReady
       ? JSON.stringify({
@@ -160,6 +162,7 @@ export function App() {
             sources: {},
             cargo_mt: cargo,
             formula_version: caseData.formula_version,
+            commodity: caseData.commodity,
             stowage_factor_m3_mt: stowageFactor,
             ports: Object.fromEntries(
               ["load", "discharge"].map((side) => [
@@ -227,6 +230,16 @@ export function App() {
         (value, key) => (value != null ? (value as Fields)[key] : undefined),
         caseData
       );
+  }
+  async function changeCommodity(commodity: string) {
+    if (!caseData || commodity === caseData.commodity) return;
+    await run("Memperbarui komoditas…", async () => {
+      const next = await request<{ case: Case }>("/cases/commodity", {
+        case: caseData, edits: { ...edits, commodity }
+      });
+      reset(next.case);
+      setVesselPreview(undefined);
+    });
   }
   async function changePort(side: "load" | "discharge", port: Port) {
     if (!caseData) return;
@@ -419,8 +432,7 @@ export function App() {
         <CaseHistory
           entries={history}
           active={activeEntry}
-          activeCase={caseData && { ...caseData, cargo_mt: cargo,
-            formula_version: caseData.formula_version, commodity: get("commodity") }}
+          activeCase={caseData && { ...caseData, cargo_mt: cargo }}
           activeIsDraft={!result}
           commodities={catalog?.commodities}
           disabled={Boolean(busy)}
@@ -473,6 +485,7 @@ export function App() {
                   catalog={catalog}
                   get={get}
                   edit={edit}
+                  changeCommodity={(value) => void changeCommodity(value)}
                   changePort={(side, port) => void changePort(side, port)}
                 />
                 <Hire
@@ -480,7 +493,10 @@ export function App() {
                   get={get}
                   edit={edit}
                   edits={edits}
-                  family={vesselPreview?.screen?.vessel_class ?? "Handysize"}
+                  family={
+                    (vesselPreview?.input === capacityInput && vesselPreview?.screen?.vessel_class)
+                    || Object.keys(caseData.profiles)[0] as VesselClass
+                  }
                   screen={
                     vesselPreview?.input === capacityInput
                       ? vesselPreview?.screen

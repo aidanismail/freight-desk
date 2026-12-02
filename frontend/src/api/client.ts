@@ -1,5 +1,5 @@
 export type Port = [string, string];
-export type VesselClass = "Handysize" | "Supramax" | "Ultramax";
+export type VesselClass = "Handysize" | "Supramax" | "Ultramax" | "SR" | "Handy SR";
 export type VesselScreen = {
   vessel_class: VesselClass;
   status: "FITS" | "CAPACITY_FAIL" | "INPUT_ERROR";

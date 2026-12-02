@@ -36,6 +36,6 @@ def recommend(result):
         reasons.append("EQUAL_COST_OPTIONS")
     if incomplete:
         reasons.append("VESSEL_INPUT_INCOMPLETE")
-        action += " Lengkapi input " + " / ".join(incomplete) + " untuk membandingkan kedua kelas."
+        action += " Lengkapi input " + " / ".join(incomplete) + " untuk membandingkan kelas kapal."
     return {"action": action, "status": "REPRICE" if negative else "PREPARE_OFFER",
             "selected": names, "reasons": reasons}
