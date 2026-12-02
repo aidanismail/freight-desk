@@ -4,7 +4,6 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation, ROUND_FLOOR
 from functools import lru_cache
-from os import getenv
 from pathlib import Path
 from re import fullmatch
 from threading import Lock
@@ -22,7 +21,6 @@ from pilog_cfr_dss.application.freight_desk import (
 from pilog_cfr_dss.calculations.freight_desk import screen_nominal_vessel
 from pilog_cfr_dss.calculations.port_time import working_windows
 from pilog_cfr_dss.models.freight_desk import COMMODITIES, SCHEMA, TERMS, terms_label
-from pilog_cfr_dss.models.risk import AGREEMENTS, BASES, PARTIES, STATUSES, STRESSES, voyage_scope
 from pilog_cfr_dss.reporting.commercial_brief import commercial_brief
 from pilog_cfr_dss.reporting.formatting import input_message
 from pilog_cfr_dss.sources.baltic_profiles import URL as BALTIC_URL, verify_benchmarks
@@ -118,7 +116,7 @@ class MatrixRequest(CaseRequest):
 
 def editable_case(request):
     case = deepcopy(request.case)
-    risk = request.edits.get("risk_assessment", case.get("risk_assessment"))
+    case.pop("risk_assessment", None)
     for path, value in request.edits.items():
         if path == "risk_assessment":
             continue
@@ -142,12 +140,6 @@ def editable_case(request):
                     raise ValueError("Tanggal libur kalender tidak valid.")
                 value = {**value, "holidays": [day.strip() for day in holidays if day.strip()]}
             override(case, path, value, force=path.endswith(".hire_usd_day"))
-    if risk is None:
-        case.pop("risk_assessment", None)
-    elif isinstance(risk, dict):
-        case["risk_assessment"] = {**risk, "scope": voyage_scope(case)} if risk.get("scope") == "confirm" else risk
-    else:
-        raise ValueError("Status transaksi tidak valid.")
     return normalize_inputs(case)
 
 
@@ -247,9 +239,7 @@ def refresh_case_market(case, root):
     return normalize_inputs(case), fallback
 
 
-def create_app(root=ROOT, *, risk_enabled=None):
-    if risk_enabled is None:
-        risk_enabled = getenv("FREIGHT_RISK_ENABLED") == "1"
+def create_app(root=ROOT):
     app = FastAPI(title="PILOG Freight Desk")
     port_list = port_catalog(root)
 
@@ -269,10 +259,7 @@ def create_app(root=ROOT, *, risk_enabled=None):
         response.headers["Cache-Control"] = "no-store"
         return {"ports": port_list, "commodities": COMMODITIES,
                 "terms": {code: {"label": terms_label(code)} for code in TERMS},
-                "work_windows": {code: {str(i): working_windows(code, i) for i in range(7)} for code in TERMS},
-                "risk_enabled": risk_enabled,
-                "risk": {"agreements": AGREEMENTS, "statuses": STATUSES, "bases": BASES,
-                         "parties": PARTIES, "stresses": STRESSES}}
+                "work_windows": {code: {str(i): working_windows(code, i) for i in range(7)} for code in TERMS}}
 
     @app.get("/api/v1/cases/default")
     def new_case(response: Response):
@@ -320,7 +307,7 @@ def create_app(root=ROOT, *, risk_enabled=None):
         case = editable_case(payload)
         if any(not case["fuel"][grade].get("value") for grade in GRADES):
             raise ValueError("Isi harga VLSFO dan LSMGO sebelum menghitung freight.")
-        result = evaluate(case, include_risk=risk_enabled, vessel_class=payload.vessel_class)
+        result = evaluate(case, vessel_class=payload.vessel_class)
         return {"case": serializable(result["case"]), "result": serializable(result), "brief": commercial_brief(result),
                 "market": serializable(market_context(case)), "package_format": SCHEMA}
 

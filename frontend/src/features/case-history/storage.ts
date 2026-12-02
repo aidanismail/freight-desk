@@ -51,6 +51,10 @@ export function readHistory(): HistoryEntry[] {
             typeof entry.evaluation.package_format === "string" &&
             entry.evaluation.market &&
             typeof entry.evaluation.brief === "string") {
+          if ("risk_assessment" in entry.evaluation.result) {
+            entry.evaluation.brief = "";
+            delete entry.evaluation.result.risk_assessment;
+          }
           entries.push(entry);
         }
       } catch {
@@ -65,11 +69,11 @@ export function readHistory(): HistoryEntry[] {
 
 export function storeCalculation({ case: caseData, result, brief, market, package_format }: Evaluation,
   id: string, previous?: Pick<HistoryEntry, "savedAt">): void {
-  const { vessel_class, classes, recommendation, risk_assessment, input_sha256 } = result;
+  const { vessel_class, classes, recommendation, input_sha256 } = result;
   const entry: HistoryEntry = {
     id,
     savedAt: previous?.savedAt ?? new Date().toISOString(),
-    evaluation: { case: caseData, result: { vessel_class, classes, recommendation, risk_assessment, input_sha256 }, brief, market, package_format }
+    evaluation: { case: caseData, result: { vessel_class, classes, recommendation, input_sha256 }, brief, market, package_format }
   };
   window.localStorage.setItem(historyPrefix + id, JSON.stringify(entry));
 }
