@@ -7,8 +7,6 @@ from pathlib import Path
 from uuid import uuid4
 from pilog_cfr_dss.models.freight_desk import SCHEMA, FORMULA, TERMS, TERMS_VERSION
 from pilog_cfr_dss.calculations.freight_desk import calculate, freight_delta
-from pilog_cfr_dss.calculations.risk import assess
-from pilog_cfr_dss.models.risk import risk_input
 from pilog_cfr_dss.sources.baltic_profiles import read_snapshot
 from pilog_cfr_dss.sources.route_distance import distance
 from pilog_cfr_dss.sources.fertilizer_reports import read_assessments
@@ -206,12 +204,10 @@ def override(case, path, value, *, force=False):
     return True
 
 
-def evaluate(case, *, include_risk=True, vessel_class=None):
+def evaluate(case, *, vessel_class=None):
     frozen = deepcopy(case)
     result = calculate(frozen, vessel_class=vessel_class)
     result["recommendation"] = recommend(result)
-    if include_risk and (risk := risk_input(frozen)):
-        result["risk_assessment"] = assess(frozen, result, risk)
     result.update(case_id=frozen["case_id"], input_sha256=digest(frozen),
                   calculated_at=datetime.now(timezone.utc).isoformat(), case=frozen)
     return result
@@ -252,6 +248,7 @@ def import_case(raw):
     case = data["case"]
     if digest(case) != data.get("sha256"):
         raise ValueError("CASE_PACKAGE_HASH_MISMATCH")
+    case.pop("risk_assessment", None)
     if "case_name" in case:
         case_name(case["case_name"])
     for field in ("sources", "market_snapshot", "report_snapshot", "profile_source"):
@@ -266,7 +263,6 @@ def import_case(raw):
         if not all(key in case[field] for key in keys):
             raise ValueError("INCOMPLETE_CASE_METADATA:" + field)
     calculate(case, vessel_class="auto")
-    risk_input(case)
     migrate_hire_provenance(case)
     if case.get("formula_version") == "FD.1":
         case = deepcopy(case)
@@ -306,7 +302,6 @@ def matrix(base, origins, destinations, family, root, quantity_basis="nominal", 
     for destination in destinations:
         for origin in origins:
             derived = deepcopy(base)
-            derived.pop("risk_assessment", None)
             inherited = []
             for side, chosen in (("load", origin), ("discharge", destination)):
                 if (derived["ports"][side]["name"], derived["ports"][side]["country"]) != tuple(chosen):

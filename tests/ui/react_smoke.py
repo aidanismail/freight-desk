@@ -35,7 +35,7 @@ def bunker(market):
             "fetched_at": "2026-11-27T09:00:00+00:00", "prices": prices[market]}
 fis = json.loads(Path("data/market_snapshots/fis/tc-rates_2026-10-30.json").read_text(encoding="utf-8"))
 with patch('pilog_cfr_dss.api.main.refresh_report', return_value=fis), patch('pilog_cfr_dss.api.main.latest_report', return_value=fis), patch('pilog_cfr_dss.application.freight_desk.latest_report', return_value=fis), patch('pilog_cfr_dss.api.main.fetch_snapshot', side_effect=OSError), patch('pilog_cfr_dss.api.main.verify_benchmarks', side_effect=OSError), patch('pilog_cfr_dss.api.main.fetch_prices', side_effect=bunker), patch('pilog_cfr_dss.api.main.read_prices', return_value=None), patch('pilog_cfr_dss.api.main.save_prices'):
-    uvicorn.run(create_app(risk_enabled=False), host='127.0.0.1', port=int(sys.argv[1]))
+    uvicorn.run(create_app(), host='127.0.0.1', port=int(sys.argv[1]))
 """
     server = subprocess.Popen([sys.executable, "-B", "-c", code, str(port)], cwd=ROOT)
     try:
@@ -51,7 +51,7 @@ with patch('pilog_cfr_dss.api.main.refresh_report', return_value=fis), patch('pi
         else:
             raise TimeoutError("FastAPI not ready.")
         with sync_playwright() as pw:
-            browser = pw.chromium.launch(channel="msedge", headless=True)
+            browser = pw.chromium.launch(channel="msedge" if sys.platform == "win32" else None, headless=True)
             page = browser.new_page(viewport={"width": 1280, "height": 960})
             errors = []
             page.on("pageerror", lambda error: errors.append(str(error)))
@@ -186,11 +186,10 @@ with patch('pilog_cfr_dss.api.main.refresh_report', return_value=fis), patch('pi
             assert remove_cost.bounding_box()["width"] <= 36
             remove_cost.click()
             expect(remove_cost).to_have_count(0)
-            file = ROOT / "tests/fixtures/fd3_risk_pilog_open_hire.json"
+            file = ROOT / "tests/fixtures/fd3_bontang_hai_phong.json"
             with page.expect_response("**/api/v1/cases/import"):
                 page.locator('input[type="file"]').set_input_files(str(file))
             expect(page.get_by_role("button", name="Pelabuhan bongkar", exact=True)).to_contain_text("Hai Phong")
-            expect(page.get_by_role("checkbox", name="Analisis risiko dan mitigasi")).to_have_count(0)
             calculate.click()
             expect(page.get_by_role("heading", name="Commercial Brief", exact=True)).to_be_visible()
             expect(card.get_by_text("Surplus / defisit", exact=True)).to_be_visible()
@@ -208,7 +207,6 @@ with patch('pilog_cfr_dss.api.main.refresh_report', return_value=fis), patch('pi
             assert brief.count("\n## ") == 5
             assert "Bontang, Indonesia → Hai Phong, Vietnam" in brief
             assert "Indikasi freight (USD/MT)" in brief
-            assert "Kajian beli FFA" not in brief
             with page.expect_download() as bundle:
                 page.get_by_role("button", name="Download kasus", exact=True).click()
             assert bundle.value.suggested_filename.endswith(".json")
@@ -287,7 +285,6 @@ with patch('pilog_cfr_dss.api.main.refresh_report', return_value=fis), patch('pi
             history.get_by_role("button", name="Buka kasus Bontang → Hai Phong").click()
             expect(page.get_by_role("button", name="Download brief", exact=True)).to_be_visible()
             assert page.url == saved_url
-            expect(page.get_by_text("Kajian beli FFA.", exact=True)).to_have_count(0)
             page.set_viewport_size({"width": 390, "height": 844})
             history.get_by_role("button", name="Riwayat kasus").click()
             page.route("**/api/v1/cases/export", lambda route: route.abort())
@@ -303,7 +300,7 @@ with patch('pilog_cfr_dss.api.main.refresh_report', return_value=fis), patch('pi
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
             assert not errors, errors
             browser.close()
-        print("PASS: React + FastAPI with risk hidden, case import/export, FIS, brief, matrix and responsive layout.")
+        print("PASS: React + FastAPI case import/export, FIS, brief, matrix and responsive layout.")
     finally:
         server.terminate()
         server.wait(timeout=10)

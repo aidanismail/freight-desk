@@ -11,14 +11,12 @@ import {
   type Fields,
   type MarketContext as MarketData,
   type Port,
-  type Risk,
   type VesselClass,
   type VesselScreen
 } from "../api/client";
 import { casePort, Voyage } from "../features/voyage/inputs";
 import { Hire } from "../features/market/hire";
 import { MarketContext } from "../features/market/context";
-import { RiskPanel } from "../features/risk/panel";
 import { Results } from "../features/commercial-brief/results";
 import { SpreadMatrix } from "../features/spread-matrix/matrix";
 import { CaseHistory } from "../features/case-history/sidebar";
@@ -487,15 +485,6 @@ export function App() {
                       : undefined
                   }
                 />
-                {catalog.risk_enabled && (
-                  <RiskPanel
-                    value={
-                      (get("risk_assessment") ?? undefined) as Risk | undefined
-                    }
-                    catalog={catalog.risk}
-                    change={(value) => edit("risk_assessment", value)}
-                  />
-                )}
                 <div className="mt-0.5 mb-[18px] flex justify-end">
                   <Button
                     size="lg"
@@ -515,7 +504,6 @@ export function App() {
                 evaluation={result}
                 latestFearnpulse={caseData?.market_snapshot?.fetched_at}
                 catalog={catalog}
-                riskEnabled={catalog?.risk_enabled === true}
                 busy={Boolean(busy)}
                 changeVessel={(family) => void evaluate(family)}
               />

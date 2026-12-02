@@ -229,31 +229,18 @@ export function Results({
   evaluation,
   latestFearnpulse,
   catalog,
-  riskEnabled,
   busy,
   changeVessel
 }: {
   evaluation: Evaluation;
   latestFearnpulse?: string | null;
   catalog?: Catalog;
-  riskEnabled: boolean;
   busy: boolean;
   changeVessel: (family: VesselClass) => void;
 }) {
   const { result, case: data, brief } = evaluation;
   const family = result.vessel_class ?? Object.keys(result.classes)[0];
   const rows = result.classes[family];
-  const risk = riskEnabled ? result.risk_assessment : undefined;
-  const canShowBrief = riskEnabled || !result.risk_assessment;
-  const primary = risk?.primary;
-  const baseline =
-    primary &&
-    result.classes[primary.vessel_class]?.nominal?.commercial?.surplus_usd;
-  const stress =
-    primary &&
-    risk?.classes[primary.vessel_class]?.scenarios.find(
-      (row) => row.driver === primary.driver
-    );
 
   return (
     <section
@@ -276,7 +263,7 @@ export function Results({
               />
             </fieldset>
           )}
-          {canShowBrief && (
+          {brief && (
             <Button
               variant="outline"
               disabled={busy}
@@ -303,31 +290,8 @@ export function Results({
           catalog={catalog}
         />
       )}
-      {primary && (
-        <div className="mt-3 rounded-lg bg-pilog-notice px-3.5 py-2.5 text-sm">
-          <p className="font-semibold">
-            {primary.owner ? primary.owner + " · " : ""}
-            {primary.vessel_class}
-          </p>
-          <p>
-            {primary.team} · {primary.action}
-          </p>
-          {baseline != null && stress?.surplus_usd != null && (
-            <p>
-              Surplus awal USD {fmt(baseline)} → hasil skenario USD{" "}
-              {fmt(stress.surplus_usd)}.
-              {stress.margin_basis && <small> {stress.margin_basis}.</small>}
-            </p>
-          )}
-        </div>
-      )}
-      {risk && !risk.scope_matches && (
-        <p className="mt-3 rounded-lg bg-pilog-notice px-3.5 py-2.5 text-sm">
-          Rute, muatan atau jadwal berubah. Konfirmasi lagi cakupan komitmen.
-        </p>
-      )}
       {rows?.nominal.capacity && <FreightDetails rows={rows} />}
-      {canShowBrief ? (
+      {brief ? (
         <Suspense
           fallback={
             <p className="mt-3 text-sm text-pilog-muted" role="status">
