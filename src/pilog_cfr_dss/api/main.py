@@ -15,12 +15,14 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from pilog_cfr_dss.application.freight_desk import (
-    apply_hire_benchmark, case_name, default_case, evaluate, export_case, import_case, matrix,
+    apply_hire_benchmark, case_name, default_case, evaluate, export_case, fork_with_current_dry_profiles, import_case, matrix,
     override, select_terms, serializable, set_commodity, sync_bunker, sync_fearnpulse, update_route,
 )
 from pilog_cfr_dss.calculations.freight_desk import screen_nominal_vessel
 from pilog_cfr_dss.calculations.port_time import working_windows
-from pilog_cfr_dss.models.freight_desk import AMMONIA, COMMODITIES, VESSEL_CLASSES, SCHEMA, TERMS, terms_label
+from pilog_cfr_dss.models.freight_desk import (
+    AMMONIA, COMMODITIES, DRY_VESSELS, FORMULA, SCHEMA, TERMS, VESSEL_CLASSES, terms_label, vessel_families,
+)
 from pilog_cfr_dss.reporting.commercial_brief import commercial_brief
 from pilog_cfr_dss.reporting.formatting import input_message
 from pilog_cfr_dss.sources.baltic_profiles import URL as BALTIC_URL, verify_benchmarks
@@ -100,6 +102,7 @@ class CaseRequest(BaseModel):
 
 class EvaluationRequest(CaseRequest):
     vessel_class: Literal["auto", "Handysize", "Supramax", "Ultramax", "SR", "Handy SR"] = "auto"
+    use_current_profiles: bool = False
 
 
 class RouteRequest(CaseRequest):
@@ -262,6 +265,8 @@ def create_app(root=ROOT):
     def catalog(response: Response):
         response.headers["Cache-Control"] = "no-store"
         return {"ports": port_list, "commodities": COMMODITIES,
+                "vessel_options": {commodity: vessel_families({"commodity": commodity, "formula_version": FORMULA})
+                                   for commodity in COMMODITIES},
                 "terms": {code: {"label": terms_label(code)} for code in TERMS},
                 "work_windows": {code: {str(i): working_windows(code, i) for i in range(7)} for code in TERMS}}
 
@@ -316,13 +321,19 @@ def create_app(root=ROOT):
         case = editable_case(payload, root)
         if any(not case["fuel"][grade].get("value") for grade in GRADES):
             raise ValueError("Isi harga VLSFO dan LSMGO sebelum menghitung freight.")
+        fork = (case["formula_version"] != FORMULA and case["commodity"] in COMMODITIES
+                and case["commodity"] != AMMONIA and payload.vessel_class in DRY_VESSELS
+                and (payload.use_current_profiles or payload.vessel_class == "Ultramax"))
+        if fork:
+            case = normalize_inputs(fork_with_current_dry_profiles(case, root))
         result = evaluate(case, vessel_class=payload.vessel_class)
         market = market_context(result["case"])
         return {"case": serializable(result["case"]), "result": serializable(result),
-                "brief": commercial_brief(result, market), "market": serializable(market), "package_format": SCHEMA}
+                "brief": commercial_brief(result, market), "market": serializable(market), "package_format": SCHEMA,
+                "forked": fork}
 
     @app.post("/api/v1/cases/vessel-screen")
-    def vessel_screen(payload: CaseRequest):
+    def vessel_screen(payload: EvaluationRequest):
         case = editable_case(payload, root)
         try:
             cargo_mt = number(case.get("cargo_mt"), "muatan nominal")
@@ -332,7 +343,7 @@ def create_app(root=ROOT):
             return None
         if cargo_mt <= 0 or stowage_factor <= 0:
             return None
-        return serializable(screen_nominal_vessel(case, cargo_mt))
+        return serializable(screen_nominal_vessel(case, cargo_mt, payload.vessel_class))
 
     @app.post("/api/v1/matrix")
     def spread(payload: MatrixRequest):

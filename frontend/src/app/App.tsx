@@ -54,6 +54,7 @@ export function App() {
   const [marketChanged, setMarketChanged] = useState(false);
   const [history, setHistory] = useState(readHistory);
   const [activeEntry, setActiveEntry] = useState<string>();
+  const [vesselChoice, setVesselChoice] = useState<VesselClass>();
   const [historyError, setHistoryError] = useState("");
   const [vesselPreview, setVesselPreview] = useState<{
     input: string;
@@ -62,9 +63,10 @@ export function App() {
   const input = useRef<HTMLInputElement>(null);
   const currentEntry = history.find((entry) => entry.id === activeEntry);
 
-  function reset(next: Case | undefined, changes: Fields = {}) {
+  function reset(next: Case | undefined, changes: Fields = {}, selected?: VesselClass) {
     setCase(next);
     setEdits(changes);
+    setVesselChoice(selected && next?.profiles[selected] ? selected : undefined);
     setResult(undefined);
     setMarketChanged(false);
     setHistoryError("");
@@ -108,7 +110,8 @@ export function App() {
       throw new Error("Kasus ini tidak tersimpan di browser ini. Buat kasus baru atau buka paket kasus.");
     }
     const previousResult = draft?.resultVisible !== false ? saved : undefined;
-    reset(data, draft?.edits);
+    const savedChoice = saved?.result.vessel_selection === "requested" ? saved.result.vessel_class : undefined;
+    reset(data, draft?.edits, draft ? draft.vesselChoice : savedChoice);
     navigate(id);
     setResult(previousResult);
     setMarketChanged(Boolean(draft?.marketChanged));
@@ -140,12 +143,12 @@ export function App() {
     if (!activeEntry || !caseData) return;
     try {
       storeDraft(activeEntry, {
-        case: caseData, edits, resultVisible: Boolean(result), marketChanged
+        case: caseData, edits, resultVisible: Boolean(result), marketChanged, vesselChoice
       });
     } catch {
       setHistoryError("Perubahan gagal disimpan di browser. Gunakan Download kasus untuk menyimpan paket ini.");
     }
-  }, [activeEntry, caseData, edits, result, marketChanged]);
+  }, [activeEntry, caseData, edits, result, marketChanged, vesselChoice]);
   const cargo = get("cargo_mt");
   const isGas = caseData?.commodity === "ammonia";
   const stowageFactor = get("stowage_factor_m3_mt");
@@ -155,6 +158,7 @@ export function App() {
   const capacityInput =
     caseData && cargoReady && stowageReady
       ? JSON.stringify({
+          vessel_class: vesselChoice ?? "auto",
           case: {
             sources: {},
             cargo_mt: cargo,
@@ -216,6 +220,8 @@ export function App() {
 
   function edit(path: string, value: unknown) {
     setEdits((prev) => ({ ...prev, [path]: value }));
+    if (path === "cargo_mt" || path === "stowage_factor_m3_mt" || path.endsWith(".draft_limit_m"))
+      setVesselChoice(undefined);
     setResult(undefined);
     setMarketChanged(false);
   }
@@ -252,13 +258,16 @@ export function App() {
   }
   function applyResult(response: Evaluation) {
     if (!activeEntry) return;
+    const id = response.forked ? response.case.case_id : activeEntry;
+    if (response.forked) navigate(id);
     setCase(response.case);
     setEdits({});
+    setVesselChoice(response.result.vessel_selection === "requested" ? response.result.vessel_class : undefined);
     setResult(response);
     setMarketChanged(false);
     setHistoryError("");
     try {
-      storeCalculation(response, activeEntry, currentEntry);
+      storeCalculation(response, id, response.forked ? undefined : currentEntry);
       setHistory(readHistory());
     } catch {
       setHistoryError(
@@ -272,7 +281,8 @@ export function App() {
       const response = await request<Evaluation>("/evaluate", {
         case: caseData,
         edits,
-        vessel_class: vesselClass ?? "auto"
+        vessel_class: vesselClass ?? vesselChoice ?? "auto",
+        use_current_profiles: vesselClass !== undefined
       });
       applyResult(response);
       if (!vesselClass) scrollToResult();
@@ -313,7 +323,9 @@ export function App() {
   }
   function openHistory(entry: HistoryEntry) {
     const draft = readDraft(entry.id);
-    reset(draft?.case ?? entry.evaluation.case, draft?.edits);
+    const saved = entry.evaluation.result;
+    const savedChoice = saved.vessel_selection === "requested" ? saved.vessel_class : undefined;
+    reset(draft?.case ?? entry.evaluation.case, draft?.edits, draft ? draft.vesselChoice : savedChoice);
     navigate(entry.id);
     setError("");
     setMarketChanged(Boolean(draft?.marketChanged));
@@ -482,8 +494,9 @@ export function App() {
                   edit={edit}
                   edits={edits}
                   family={
-                    (vesselPreview?.input === capacityInput && vesselPreview?.screen?.vessel_class)
-                    || Object.keys(caseData.profiles)[0] as VesselClass
+                    vesselChoice
+                    ?? (vesselPreview?.input === capacityInput ? vesselPreview?.screen?.vessel_class : undefined)
+                    ?? Object.keys(caseData.profiles)[0] as VesselClass
                   }
                   screen={
                     vesselPreview?.input === capacityInput

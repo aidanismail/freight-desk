@@ -54,9 +54,10 @@ def cargo_capacity(case, profile, quantity):
     return bulk_capacity(profile, quantity, number(case["stowage_factor_m3_mt"], "SF"), drafts)
 
 
-def screen_nominal_vessel(case, quantity):
+def screen_nominal_vessel(case, quantity, vessel_class="auto"):
     limit = None
-    for family in vessel_families(case):
+    families = vessel_families(case) if vessel_class == "auto" else (vessel_class,)
+    for family in families:
         try:
             profile = case["profiles"][family]
             if case.get("commodity") == AMMONIA:
@@ -65,7 +66,7 @@ def screen_nominal_vessel(case, quantity):
                     continue
             capacity = cargo_capacity(case, profile, quantity)
         except (ValueError, KeyError, TypeError):
-            # An invalid Handysize profile is not proof that a larger ship is necessary.
+            # Missing inputs on a candidate cannot establish that a larger ship is necessary.
             return {"vessel_class": family, "status": "INPUT_ERROR"}
         limit = capacity["limit_mt"]
         if capacity["feasible"]:

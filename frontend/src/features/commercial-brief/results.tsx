@@ -212,6 +212,8 @@ export function Results({
   const { result, case: data, brief } = evaluation;
   const family = result.vessel_class ?? Object.keys(result.classes)[0];
   const rows = result.classes[family];
+  const options = catalog?.vessel_options?.[String(data.commodity)] ?? Object.keys(data.profiles);
+  const usesStoredProfiles = options.some((name) => !(name in data.profiles));
 
   return (
     <section
@@ -228,8 +230,8 @@ export function Results({
             <fieldset disabled={busy} className="min-w-36">
               <Select
                 label="Kelas kapal"
-                options={Object.fromEntries(Object.keys(evaluation.case.profiles).map((name) => [name, name]))}
-                value={result.vessel_class}
+                options={Object.fromEntries(options.map((name) => [name, name]))}
+                value={usesStoredProfiles ? "" : result.vessel_class}
                 change={(name) => changeVessel(name as VesselClass)}
               />
             </fieldset>

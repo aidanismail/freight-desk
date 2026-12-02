@@ -14,7 +14,7 @@ from pilog_cfr_dss.sources.route_distance import distance
 from pilog_cfr_dss.sources.fertilizer_reports import read_assessments
 from pilog_cfr_dss.decisions.freight_desk import recommend
 from pilog_cfr_dss.validation.numbers import unique_object
-from pilog_cfr_dss.sources.freightx import benchmark_quote, latest_report, select_benchmark
+from pilog_cfr_dss.sources.freightx import benchmark_quote, latest_report, select_benchmark, snapshot_order
 from pilog_cfr_dss.sources.shipandbunker import GRADES
 
 
@@ -105,6 +105,42 @@ def dry_profiles(root: Path):
                 "original": fields[key], "sha256": supplemental["source_sha256"] if key in (
                     "port_lsmgo_mt_day", "bunkers_allowance_mt", "constants_allowance_mt") else None}
     return profiles, provenance, baltic
+
+
+def fork_with_current_dry_profiles(case, root: Path):
+    """Start a new calculation from a legacy case using the current dry-bulk catalog."""
+    draft = deepcopy(case)
+    profiles, sources, reference = dry_profiles(root)
+    previous_sources = case["sources"]
+    saved_supra = case["profiles"]["Supramax"]
+    recorded_supra = case["profile_source"].get("profiles", {}).get("Supramax", {})
+    old_supra_dwt = recorded_supra.get("dwt_mt", saved_supra["dwt_mt"])
+    supra_family = "Ultramax" if str(old_supra_dwt) == profiles["Ultramax"]["dwt_mt"] else "Supramax"
+    for recorded_family, current_family in (("Handysize", "Handysize"), ("Supramax", supra_family)):
+        recorded_profile = case["profiles"][recorded_family]
+        for key in profiles[current_family]:
+            path = f"profiles.{recorded_family}.{key}"
+            value = recorded_profile.get(key)
+            if key == "hire_usd_day" and key not in recorded_profile:
+                path = "hire_usd_day"
+                value = case.get(key)
+            info = previous_sources.get(path, {})
+            if info.get("status") == "manual_override":
+                profiles[current_family][key] = value
+                sources[f"profiles.{current_family}.{key}"] = deepcopy(info)
+
+    draft.update(case_id="fd_" + uuid4().hex, profiles=profiles, profile_source=reference, formula_version=FORMULA)
+    draft["sources"] = {key: value for key, value in draft["sources"].items() if not key.startswith("profiles.")}
+    draft["sources"].update(sources)
+    draft["sources"]["formula_version"] = {
+        "original": case["formula_version"], "status": "catalog_upgrade",
+        "source": "Profil kapal terbaru", "previous_case_id": case["case_id"],
+    }
+    for port in draft["ports"].values():
+        port.setdefault("time_margin_percent", "0")
+    snapshot = max((draft.pop("hire_snapshot", None), latest_report(root)), key=snapshot_order)
+    apply_hire_benchmark(draft, snapshot)
+    return draft
 
 
 def gas_profiles(root: Path):

@@ -33,6 +33,7 @@ export type Case = Fields & {
 export type Catalog = {
   ports: Port[];
   commodities: Record<string, string>;
+  vessel_options: Record<string, VesselClass[]>;
   terms: Record<string, { label?: string }>;
   work_windows: Record<string, Record<string, number[][]>>;
 };
@@ -73,11 +74,13 @@ export type Assessment = {
 export type MarketContext = { prices: Assessment[]; voyages: Assessment[]; route_filtered?: boolean };
 export type Evaluation = {
   case: Case;
+  forked?: boolean;
   package_format: string;
   brief: string;
   market: MarketContext;
   result: {
     vessel_class?: VesselClass;
+    vessel_selection?: "auto" | "requested";
     input_sha256: string;
     recommendation: { action: string };
     classes: Record<string, Record<string, Row>>;

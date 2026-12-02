@@ -154,6 +154,23 @@ with patch('pilog_cfr_dss.api.main.refresh_report', return_value=freightx), patc
             expect(card.get_by_text("Supramax", exact=True)).to_be_visible()
             expect(card.get_by_text("Handysize", exact=True)).to_have_count(0)
             expect(card.get_by_text("Jika memakai", exact=False)).to_have_count(0)
+            vessel.press("Space")
+            page.get_by_role("option", name="Ultramax", exact=True).click()
+            expect(card.get_by_text("Ultramax", exact=True)).to_be_visible()
+            ultramax_hire = page.get_by_label("Ultramax (USD/hari)", exact=True)
+            expect(ultramax_hire).to_have_value("22.977")
+            ultramax_hire.fill("21000")
+            ultramax_hire.press("Tab")
+            expect(ultramax_hire).to_have_value("21.000")
+            with page.expect_response("**/api/v1/evaluate") as ultramax_calculation:
+                calculate.click()
+            nominal = ultramax_calculation.value.json()["result"]["classes"]["Ultramax"]["nominal"]
+            assert nominal["hire_rate_usd_day"] == "21000"
+            expect(card.get_by_text("Ultramax", exact=True)).to_be_visible()
+            with page.expect_request("**/api/v1/matrix") as ultramax_matrix:
+                page.get_by_text("Spread Matrix", exact=True).click()
+            assert ultramax_matrix.value.post_data_json["family"] == "Ultramax"
+            page.get_by_text("Spread Matrix", exact=True).click()
             expect(history.get_by_role("listitem")).to_have_count(1)
             page.get_by_role("button", name="Ubah nama kasus").click()
             page.get_by_role("textbox", name="Nama kasus", exact=True).fill("Penawaran Mundra")
@@ -323,10 +340,36 @@ with patch('pilog_cfr_dss.api.main.refresh_report', return_value=freightx), patc
             expect(ammonia_page.get_by_role("rowheader", name="Indikasi freight")).to_be_visible()
             ammonia_page.get_by_text("Rincian biaya dan toleransi", exact=True).click()
             expect(ammonia_page.get_by_role("cell", name="Laut ballast", exact=True)).to_be_visible()
+            ammonia_page.get_by_role("combobox", name="Kelas kapal").press("Space")
+            expect(ammonia_page.get_by_role("option")).to_have_text(["SR", "Handy SR"])
+            ammonia_page.keyboard.press("Escape")
             choose.press("Space")
             ammonia_page.get_by_role("option", name="Urea granular", exact=True).click()
             expect(stowage).to_be_enabled()
             expect(stowage).to_have_value("1,315")
+
+            legacy_page = browser.new_page()
+            legacy_page.on("pageerror", lambda error: errors.append(str(error)))
+            legacy_page.goto(base_url)
+            legacy_calculate = legacy_page.get_by_role("button", name="Hitung Freight", exact=True)
+            expect(legacy_calculate).to_be_enabled(timeout=30000)
+            with legacy_page.expect_response("**/api/v1/cases/import"):
+                legacy_page.locator('input[type="file"]').set_input_files(str(file))
+            legacy_calculate.click()
+            legacy_card = legacy_page.get_by_role("article", name="Ringkasan Commercial Brief")
+            expect(legacy_card.get_by_text("Handysize", exact=True)).to_be_visible()
+            legacy_url = legacy_page.url
+            legacy_page.get_by_role("combobox", name="Kelas kapal").press("Space")
+            expect(legacy_page.get_by_role("option")).to_have_text(["Handysize", "Supramax", "Ultramax"])
+            legacy_page.get_by_role("option", name="Ultramax", exact=True).click()
+            expect(legacy_card.get_by_text("Ultramax", exact=True)).to_be_visible()
+            assert legacy_page.url != legacy_url
+            legacy_history = legacy_page.get_by_role("complementary", name="Riwayat kasus")
+            expect(legacy_history.get_by_role("listitem")).to_have_count(2)
+            legacy_history.get_by_role("listitem").filter(has_text="Handysize").get_by_role(
+                "button", name="Buka kasus Bontang → Hai Phong").click()
+            assert legacy_page.url == legacy_url
+            expect(legacy_card.get_by_text("Handysize", exact=True)).to_be_visible()
             assert not errors, errors
             browser.close()
         print("PASS: React + FastAPI case import/export, FreightX, brief, matrix and responsive layout.")

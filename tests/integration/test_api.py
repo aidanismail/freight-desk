@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from decimal import Decimal
 from unittest import TestCase
 from unittest.mock import call, patch
 
@@ -140,6 +141,45 @@ class FreightApiTests(TestCase):
         })
         self.assertEqual(exported.status_code, 200, exported.text)
         self.assertEqual(import_case(exported.content)["case_name"], "Offer revised")
+
+    def test_legacy_ultramax_selection_forks_with_current_profiles(self):
+        case = self.opened()
+        before = self.client.post("/api/v1/evaluate", json={"case": case}).json()
+        evaluated = self.client.post("/api/v1/evaluate", json={"case": case, "vessel_class": "Ultramax",
+            "use_current_profiles": True, "edits": {
+                "cargo_mt": "56000", "ports.load.draft_limit_m": None, "ports.discharge.draft_limit_m": None,
+                "profiles.Supramax.hire_usd_day": "21000",
+            }})
+        self.assertEqual(evaluated.status_code, 200, evaluated.text)
+        body = evaluated.json()
+        draft = body["case"]
+        self.assertTrue(body["forked"])
+        self.assertNotEqual(draft["case_id"], case["case_id"])
+        self.assertEqual(list(draft["profiles"]), ["Handysize", "Supramax", "Ultramax"])
+        self.assertEqual(draft["profiles"]["Supramax"]["dwt_mt"], "58328")
+        self.assertEqual(draft["profiles"]["Ultramax"]["dwt_mt"], "63500")
+        self.assertEqual(draft["profiles"]["Ultramax"]["hire_usd_day"], "21000")
+        self.assertEqual(draft["sources"]["profiles.Ultramax.hire_usd_day"]["status"], "manual_override")
+        self.assertEqual(draft["ports"]["load"]["name"], case["ports"]["load"]["name"])
+        nominal = body["result"]["classes"]["Ultramax"]["nominal"]
+        self.assertTrue(nominal["feasible"])
+        self.assertEqual(nominal["hire_rate_usd_day"], "21000")
+        self.assertIn("| Indikasi freight | Ultramax |", body["brief"])
+        replay = self.client.post("/api/v1/evaluate", json={"case": self.opened()}).json()
+        self.assertEqual(replay["result"]["input_sha256"], before["result"]["input_sha256"])
+        self.assertEqual(replay["result"]["classes"], before["result"]["classes"])
+
+    def test_vessel_catalog_and_preview_match_the_selected_profile(self):
+        options = self.client.get("/api/v1/catalog").json()["vessel_options"]
+        self.assertEqual(options["urea_granular"], ["Handysize", "Supramax", "Ultramax"])
+        self.assertEqual(options["ammonia"], ["SR", "Handy SR"])
+        response = self.client.post("/api/v1/cases/vessel-screen", json={
+            "case": self.market_case(), "edits": {"cargo_mt": "30000"}, "vessel_class": "Ultramax",
+        })
+        self.assertEqual(response.status_code, 200, response.text)
+        screen = response.json()
+        self.assertEqual((screen["vessel_class"], screen["status"]), ("Ultramax", "FITS"))
+        self.assertEqual(Decimal(screen["limit_mt"]), 61000)
 
     def test_public_terms_use_codes_without_exposing_factors(self):
         terms = self.client.get("/api/v1/catalog").json()["terms"]

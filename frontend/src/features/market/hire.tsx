@@ -44,7 +44,7 @@ export function Hire({
     <Input
       key={path}
       label={label}
-      type="number"
+      type={path.endsWith("hire_usd_day") ? "grouped-integer" : "number"}
       value={get(path)}
       change={(v) => edit(path, v || null)}
     />

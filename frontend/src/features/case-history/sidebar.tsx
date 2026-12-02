@@ -149,7 +149,8 @@ export function CaseHistory({
                       )}
                     </div>
                     <p className="px-1 text-xs wrap-anywhere text-pilog-muted">
-                      {[case_name && route, product, cargo_mt && fmt(cargo_mt, 0) + " MT"].filter(Boolean).join(" · ")}
+                      {[case_name && route, product, cargo_mt && fmt(cargo_mt, 0) + " MT",
+                        !isDraft && entry?.evaluation.result.vessel_class].filter(Boolean).join(" · ")}
                     </p>
                     <div className="flex flex-wrap items-center justify-between gap-x-1 gap-y-0.5 pl-1">
                       {!isDraft && entry ? <time dateTime={entry.savedAt} className="text-xs text-pilog-muted">{date}</time>
