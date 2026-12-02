@@ -65,4 +65,10 @@ $env:PYTHONPATH = 'src'
 .\.venv\Scripts\python.exe -B tests/ui/react_smoke.py
 ```
 
-Tes browser memakai Microsoft Edge dan build React dari bagian **Preview build**.
+Di Windows, tes browser memakai Microsoft Edge dan build React dari bagian **Preview build**. Di Linux dan macOS, instal Chromium dengan `python -m playwright install chromium` sebelum menjalankan tes.
+
+## CI dan deploy
+
+GitHub Actions menjalankan build React, suite Python, dan tes browser pada push ke `main`, `dev`, dan `feature/ffa-hedging`, serta pada PR ke `main` atau `dev`.
+
+Layanan demo Render mengikuti branch `main`. Di pengaturan layanan Render, pilih **Auto-Deploy → After CI Checks Pass** agar deploy menunggu hasil GitHub Actions. Gunakan `/api/v1/health` sebagai health check. [Dokumentasi Render](https://render.com/docs/deploys#integrating-with-ci)

@@ -51,7 +51,7 @@ with patch('pilog_cfr_dss.api.main.refresh_report', return_value=fis), patch('pi
         else:
             raise TimeoutError("FastAPI not ready.")
         with sync_playwright() as pw:
-            browser = pw.chromium.launch(channel="msedge", headless=True)
+            browser = pw.chromium.launch(channel="msedge" if sys.platform == "win32" else None, headless=True)
             page = browser.new_page(viewport={"width": 1280, "height": 960})
             errors = []
             page.on("pageerror", lambda error: errors.append(str(error)))
