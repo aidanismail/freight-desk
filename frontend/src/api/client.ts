@@ -25,12 +25,41 @@ export type Case = Fields & {
   sources: Record<string, Source>;
   fuel: Record<string, Fields>;
   market_snapshot?: { fetched_at?: string | null };
+  risk_assessment?: Risk;
+};
+export type Risk = Fields & {
+  version: string;
+  scope?: unknown;
+  commitments: Record<string, Fields>;
+  stresses?: Fields;
 };
 export type Catalog = {
+  risk_enabled: boolean;
   ports: Port[];
   commodities: Record<string, string>;
   terms: Record<string, { label?: string }>;
   work_windows: Record<string, Record<string, number[][]>>;
+  risk: {
+    agreements: Record<string, string>;
+    statuses: Record<string, string>;
+    bases: Record<string, string>;
+    parties: Record<string, string>;
+    stresses: Record<string, [string, string]>;
+  };
+};
+type Exposure = {
+  owner?: string;
+  action: string;
+  team: string;
+  vessel_class: string;
+  driver?: string;
+};
+type Stress = {
+  driver: string;
+  delta_usd?: string;
+  surplus_usd?: string;
+  basis: string;
+  margin_basis?: string;
 };
 export type Row = {
   feasible: boolean;
@@ -75,8 +104,13 @@ export type Evaluation = {
   result: {
     vessel_class?: VesselClass;
     input_sha256: string;
-    recommendation: { action: string };
+    recommendation: Exposure;
     classes: Record<string, Record<string, Row>>;
+    risk_assessment?: {
+      primary?: Exposure;
+      scope_matches: boolean;
+      classes: Record<string, { scenarios: Stress[] }>;
+    };
   };
 };
 

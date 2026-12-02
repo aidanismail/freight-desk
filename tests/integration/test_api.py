@@ -14,13 +14,13 @@ from pilog_cfr_dss.sources.shipandbunker import MARKETS, market_url, route_marke
 
 
 ROOT = Path(__file__).resolve().parents[2]
-FIXTURE = ROOT / "tests/fixtures/fd3_bontang_hai_phong.json"
+FIXTURE = ROOT / "tests/fixtures/fd3_risk_pilog_open_hire.json"
 PACKAGED_FIS = ROOT / "data/market_snapshots/fis/tc-rates_2026-10-30.json"
 
 
 class FreightApiTests(TestCase):
     def setUp(self):
-        self.client = TestClient(create_app())
+        self.client = TestClient(create_app(risk_enabled=True))
         self.fis = json.loads(PACKAGED_FIS.read_text(encoding="utf-8"))
         self.enterContext(patch("pilog_cfr_dss.api.main.latest_report", return_value=self.fis))
         self.enterContext(patch("pilog_cfr_dss.application.freight_desk.latest_report", return_value=self.fis))
@@ -36,12 +36,28 @@ class FreightApiTests(TestCase):
         response = self.client.post("/api/v1/evaluate", json={"case": case})
         self.assertEqual(response.status_code, 200, response.text)
         result = response.json()
-        self.assertIn("Indikasi freight", result["brief"])
-        self.assertIn("TCE (USD/hari)", result["brief"])
+        self.assertIn("Kajian beli FFA", result["brief"])
+        self.assertIn("44.929,46", result["brief"])
+        self.assertIn("-1.684,24", result["brief"])
         self.assertEqual(len(result["brief"].split("\n## ")), 6)
         exported = self.client.post("/api/v1/cases/export", json={"case": case})
         self.assertEqual(exported.status_code, 200, exported.text)
         self.assertEqual(import_case(exported.content), case)
+
+    def test_scope_confirmation_applies_after_edit_and_clause_needs_reference(self):
+        case = self.opened()
+        risk = case["risk_assessment"]
+        risk["scope"] = "confirm"
+        risk["clauses"] = {"freight": {"status": "recorded"}}
+        edits = {"risk_assessment": risk, "cargo_mt": "28000"}
+        response = self.client.post("/api/v1/evaluate", json={"case": case, "edits": edits})
+        self.assertEqual(response.status_code, 422)
+        risk["clauses"]["freight"].update(reference="DEMO PI–PILOG Pasal 8", coverage="Tarif freight")
+        response = self.client.post("/api/v1/evaluate", json={"case": case, "edits": edits})
+        self.assertEqual(response.status_code, 200, response.text)
+        result = response.json()
+        self.assertTrue(result["result"]["risk_assessment"]["scope_matches"])
+        self.assertIn("Klausul / tindak lanjut", result["brief"])
 
     def test_automatic_capacity_selection_only_costs_the_selected_class(self):
         case = self.market_case()
@@ -111,19 +127,17 @@ class FreightApiTests(TestCase):
         self.assertTrue(terms["THEX3"]["label"].startswith("THEX3 ·"))
         self.assertTrue(all(set(term) == {"label"} for term in terms.values()))
 
-    def test_legacy_package_and_draft_keep_freight_inputs(self):
+    def test_demo_hides_risk_analysis_without_losing_saved_inputs(self):
         case = self.opened()
-        legacy = {**case, "risk_assessment": {"version": "legacy"}}
-        imported = self.client.post("/api/v1/cases/import", content=export_case(legacy))
-        self.assertEqual(imported.status_code, 200, imported.text)
-        self.assertEqual(imported.json()["case"], case)
-        response = self.client.post("/api/v1/evaluate", json={
-            "case": legacy, "edits": {"risk_assessment": legacy["risk_assessment"]},
-        })
+        with patch.dict("os.environ", {"FREIGHT_RISK_ENABLED": "0"}):
+            demo = TestClient(create_app())
+        self.assertFalse(demo.get("/api/v1/catalog").json()["risk_enabled"])
+        response = demo.post("/api/v1/evaluate", json={"case": case})
         self.assertEqual(response.status_code, 200, response.text)
         result = response.json()
         self.assertNotIn("risk_assessment", result["result"])
-        self.assertEqual(result["case"], case)
+        self.assertNotIn("Kajian beli FFA", result["brief"])
+        self.assertEqual(result["case"]["risk_assessment"], case["risk_assessment"])
 
     def test_route_change_and_matrix(self):
         case = self.opened()

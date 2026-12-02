@@ -1,6 +1,7 @@
 """Presentation only: every amount and action comes from engine/rules."""
 from pilog_cfr_dss.reporting.formatting import input_message, number_text as n, price_time
 from pilog_cfr_dss.models.freight_desk import COMMODITIES, terms_code
+from pilog_cfr_dss.reporting.risk import action_lines, exposure_lines, stress_lines
 from pilog_cfr_dss.sources.fis import REPORT_URL
 from pilog_cfr_dss.sources.shipandbunker import MARKETS, market_url
 
@@ -14,6 +15,7 @@ CHECK = {"WEIGHT": "Berat", "VOLUME": "Ruang palka", "DRAFT": "Draft"}
 
 def commercial_brief(result):
     case, rec = result["case"], result["recommendation"]
+    risk = result.get("risk_assessment")
     load, discharge = case["ports"]["load"], case["ports"]["discharge"]
     route = " → ".join(", ".join(clean(port[key]) for key in ("name", "country") if port[key])
                        for port in (load, discharge))
@@ -22,6 +24,9 @@ def commercial_brief(result):
         f"**{route}** · {COMMODITIES[case['commodity']]} · {n(case['cargo_mt'])} MT",
         "", f"Dihitung {price_time(result['calculated_at'])}", "",
         "## Rekomendasi", "", f"**{rec['action']}**", ""]
+    if risk and (primary := risk["primary"]):
+        lines += [f"**Tindakan utama risiko · {primary['vessel_class']} · {primary['team']}**", "",
+                  primary["action"], primary["reason"], ""]
     lines += [
         "| Kapal | Indikasi freight (USD/MT) | Total biaya (USD) | Durasi (hari) |",
         "|---|---:|---:|---:|"]
@@ -72,6 +77,8 @@ def commercial_brief(result):
         observed = source.get('observed_on') if status != 'manual_override' else None
         observed = observed or '—'
         lines += ["", f"Sewa {name} **{n(row['hire_rate_usd_day'])} USD/hari** · {clean(label)} · {observed}"]
+    if risk:
+        lines += exposure_lines(result, clean)
     lines += ["", "## Kapasitas dan tindakan", ""]
     for name, scenarios in result["classes"].items():
         row = scenarios["nominal"]
@@ -92,6 +99,8 @@ def commercial_brief(result):
             lines.append("  Lengkapi batas draft kedua pelabuhan sebelum menetapkan jumlah muatan.")
         if row["commercial"] and row["commercial"]["surplus_usd"] < 0:
             lines.append(f"  Tarif jual di bawah biaya. Naikkan minimal {n(row['commercial']['rate_change_to_break_even'], minimum=True)} USD/MT sampai {n(row['minimum_offer_usd_mt'])} USD/MT, atau ubah biaya/operasi.")
+    if risk:
+        lines += action_lines(risk, case, clean)
     single = len(result["classes"]) == 1
     lines += ["", "## Durasi dan toleransi", "",
               "|" + ("" if single else " Kapal |") + " Skenario | Muatan (MT) | Durasi (hari) | Freight (USD/MT) | Hasil |",
@@ -104,6 +113,8 @@ def commercial_brief(result):
             lines.append(f"{prefix} {labels[key]} | {n(row['cargo_mt'])} | {n(row.get('days'))} | {n(row.get('freight_usd_mt'))} | {status} |")
     mode_name = {"factor": "estimasi terms", "calendar": "kalender operasi"}
     lines += ["", f"Muat **{terms_code(load['terms'])}** ({mode_name[load['time_basis']]}) · Bongkar **{terms_code(discharge['terms'])}** ({mode_name[discharge['time_basis']]})."]
+    if risk:
+        lines += stress_lines(risk, clean)
     lines += ["",
         "### Sumber dan waktu", "",
         f"Fearnpulse terakhir diambil: {price_time(case['market_snapshot'].get('fetched_at'))}.",
