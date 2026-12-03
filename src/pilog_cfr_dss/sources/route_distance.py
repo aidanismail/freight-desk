@@ -6,6 +6,12 @@ from pathlib import Path
 import json
 import re
 
+from pilog_cfr_dss.validation.numbers import number
+
+
+def _valid_coordinates(point):
+    return len(point) == 2 and -180 <= point[0] <= 180 and -90 <= point[1] <= 90
+
 
 @lru_cache(maxsize=8)
 def _catalog(path: Path):
@@ -13,11 +19,12 @@ def _catalog(path: Path):
     entries = {}
     for entry in json.loads(raw):
         key = (entry["name"].casefold(), entry["country"].casefold())
-        coordinates = entry["coordinates"]
+        connections = entry.get("sea_connections", ())
         if (key in entries or not re.fullmatch(r"[A-Z]{2}[A-Z0-9]{3}", entry["locode"])
-                or len(coordinates) != 2 or not -180 <= coordinates[0] <= 180
-                or not -90 <= coordinates[1] <= 90 or not entry["source"]):
+                or not _valid_coordinates(entry["coordinates"]) or not entry["source"]
+                or any(not path or not all(_valid_coordinates(point) for point in path) for path in connections)):
             raise ValueError(f"INVALID_PORT_CATALOG:{entry['name']}")
+        number(entry.get("channel_nm", 0), "channel_nm", Decimal(0))
         entries[key] = entry
     return entries, sha256(raw).hexdigest()
 
@@ -30,11 +37,48 @@ def port_catalog(root):
 @lru_cache(maxsize=512)
 def _sea_route(origin, destination):
     import searoute
+    if origin == destination:
+        return Decimal(0)
     result = searoute.searoute(origin, destination, units='naut')
     value = Decimal(str(result.properties['length']))
-    if not value.is_finite() or value <= 0:
+    if not result.geometry.coordinates or not value.is_finite() or value < 0:
         raise ValueError('INVALID_ROUTE_DISTANCE')
-    return str(value)
+    return value
+
+
+def _connections(entry):
+    from searoute.utils import distance_length
+
+    port = tuple(entry["coordinates"])
+    channel = number(entry.get("channel_nm", 0), "channel_nm", Decimal(0))
+    for connection in entry.get("sea_connections", ((),)):
+        path = (port, *(tuple(point) for point in connection))
+        approach = Decimal(str(distance_length(path, units="naut"))) if connection else Decimal(0)
+        yield path[-1], approach + channel
+
+
+def _route_basis(first, second):
+    published = (first.get("published_distances", {}).get(second["locode"])
+                 or second.get("published_distances", {}).get(first["locode"]))
+    if published:
+        return {
+            "value": str(number(published["value_nm"], "published distance", Decimal("0.01"))),
+            "source_status": "published_sea_route",
+            "source_reference": published["reference"],
+            "provider": published["provider"],
+        }
+    value, from_anchor, to_anchor, from_approach, to_approach = min(
+        (_sea_route(start, end) + outbound + inbound, start, end, outbound, inbound)
+        for start, outbound in _connections(first) for end, inbound in _connections(second)
+    )
+    if value <= 0:
+        raise ValueError("INVALID_ROUTE_DISTANCE")
+    basis = {"value": str(value), "source_status": "estimated_sea_route",
+             "source_reference": "Estimasi jarak laut", "provider": "Searoute"}
+    if from_approach or to_approach:
+        basis.update(origin_network_anchor=from_anchor, destination_network_anchor=to_anchor,
+                     origin_approach_nm=str(from_approach), destination_approach_nm=str(to_approach))
+    return basis
 
 
 def distance(origin, destination, *, catalog: Path):
@@ -45,9 +89,8 @@ def distance(origin, destination, *, catalog: Path):
         first, second = (entries[tuple(value.casefold() for value in port)]
                          for port in (origin, destination))
         a, b = tuple(first["coordinates"]), tuple(second["coordinates"])
-        return {"value": _sea_route(a, b), "unit": "NM", "loading_port": origin[0],
-                "discharging_port": destination[0], "source_status": "estimated_sea_route",
-                "source_reference": "Estimasi jarak laut", "provider": "Searoute",
+        return {**_route_basis(first, second), "unit": "NM", "loading_port": origin[0],
+                "discharging_port": destination[0],
                 "origin_coordinates": a, "destination_coordinates": b,
                 "origin_locode": first["locode"], "destination_locode": second["locode"],
                 "origin_coordinate_source": first["source"],

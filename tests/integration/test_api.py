@@ -303,6 +303,34 @@ class FreightApiTests(TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(float(response.json()[0]["delta"]), 0)
 
+    def test_indonesian_ports_support_distance_in_both_directions(self):
+        ports = set(map(tuple, self.client.get("/api/v1/catalog").json()["ports"]))
+        case = self.market_case()
+        # Pub. 151 lists Palembang–Singapore at 304 NM and Makassar–Singapore at 1,070 NM.
+        # Gresik and Tanjung Perak share a Searoute vertex but still have a short approach between them.
+        routes = (
+            (("Palembang", "Indonesia"), ("Singapore", "Singapore"), 290, 315, "Searoute"),
+            (("Makassar", "Indonesia"), ("Singapore", "Singapore"), 1040, 1100, "Searoute"),
+            (("Gresik", "Indonesia"), ("Surabaya", "Indonesia"), 4, 9, "Searoute"),
+            (("Lhokseumawe", "Indonesia"), ("Bontang", "Indonesia"), 1600, 1750, "Searoute"),
+            (("Surabaya", "Indonesia"), ("Makassar", "Indonesia"), Decimal("442.42"), Decimal("442.42"), "BMKG"),
+        )
+        with patch("pilog_cfr_dss.api.main.bunker_snapshot", return_value=self.bunker("Singapore")):
+            for first, second, minimum, maximum, provider in routes:
+                for load, discharge in ((first, second), (second, first)):
+                    with self.subTest(load=load, discharge=discharge):
+                        self.assertIn(load, ports)
+                        self.assertIn(discharge, ports)
+                        response = self.client.post("/api/v1/cases/route", json={
+                            "case": case, "load": load, "discharge": discharge,
+                        })
+                        self.assertEqual(response.status_code, 200, response.text)
+                        routed = response.json()["case"]
+                        source = routed["sources"]["distance_nm"]
+                        self.assertTrue(minimum <= Decimal(source["value"]) <= maximum)
+                        self.assertEqual(Decimal(routed["distance_nm"]), int(Decimal(source["value"])))
+                        self.assertEqual(source["provider"], provider)
+
     @staticmethod
     def bunker(market):
         prices = {

@@ -510,6 +510,18 @@ with patch('pilog_cfr_dss.api.main.refresh_report', return_value=freightx), patc
             expect(legacy_page.get_by_label("Ultramax (USD/hari)", exact=True)).to_have_value("21.000")
             legacy_calculate.click()
             expect(legacy_card.get_by_text("Ultramax", exact=True)).to_be_visible()
+
+            domestic_page = browser.new_page()
+            domestic_page.on("pageerror", lambda error: errors.append(str(error)))
+            domestic_page.goto(base_url)
+            for side, city in (("muat", "Surabaya"), ("bongkar", "Makassar")):
+                domestic_page.get_by_role("button", name=f"Pelabuhan {side}", exact=True).click()
+                domestic_page.get_by_placeholder("Cari pelabuhan atau negara").fill(city)
+                with domestic_page.expect_response("**/api/v1/cases/route") as changed:
+                    domestic_page.get_by_role("option", name=f"{city}, Indonesia", exact=True).click()
+                assert changed.value.ok
+            assert changed.value.json()["case"]["sources"]["distance_nm"]["value"] == "442.42"
+            expect(domestic_page.get_by_label("Jarak laut (NM)", exact=True)).to_have_value("442")
             assert not errors, errors
             browser.close()
         print("PASS: React + FastAPI case import/export, FreightX, brief, matrix and responsive layout.")
