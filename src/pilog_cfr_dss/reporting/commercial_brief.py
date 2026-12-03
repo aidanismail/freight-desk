@@ -1,6 +1,6 @@
 """Presentation only: every amount and action comes from engine/rules."""
 from pilog_cfr_dss.reporting.formatting import input_message, number_text as n, price_time
-from pilog_cfr_dss.models.freight_desk import COMMODITIES, terms_code
+from pilog_cfr_dss.models.freight_desk import COMMODITIES, is_current_gas, terms_code
 from pilog_cfr_dss.sources.freightx import REPORT_URL
 from pilog_cfr_dss.sources.shipandbunker import MARKETS, market_url
 
@@ -8,8 +8,18 @@ def clean(value):
     return str(value).replace("|", "/").replace("\r", " ").replace("\n", " ")
 
 STATUS = {"PASS": "Lolos", "FAIL": "Tidak lolos", "NOT_MODELLED": "Belum dimodelkan",
-          "ESTIMATED_PASS": "Lolos pendekatan TPC", "PARTIAL_ESTIMATE": "Batas satu port saja"}
+          "ESTIMATED_PASS": "Lolos pendekatan TPC", "PARTIAL_ESTIMATE": "Batas satu port saja",
+          "UNVERIFIED": "Belum terverifikasi"}
 CHECK = {"WEIGHT": "Berat", "VOLUME": "Ruang palka", "DRAFT": "Draft", "DOCUMENTED_CARGO_LIMIT": "Batas muatan dari dokumen"}
+GAS_CHECK = {**CHECK, "VOLUME": "Volume tangki", "GROSS_DWT": "Batas atas DWT",
+             "DRAFT_LOAD": "Batas muat dari draft pelabuhan muat",
+             "DRAFT_DISCHARGE": "Batas muat dari draft pelabuhan bongkar",
+             "VESSEL_NH3": "Kapal untuk NH₃", "TERMINAL_LOAD": "Terminal muat", "TERMINAL_DISCHARGE": "Terminal bongkar",
+             "HEEL": "Sisa muatan di tangki (heel)", "DOCUMENTED_LIMIT_BASIS": "Basis batas muat dari dokumen",
+             "TANK_BASIS": "Dokumen basis volume tangki", "WEIGHT_CONDITION": "Dokumen kondisi berat kapal"}
+SCOPE = {"round_trip": "Round voyage", "positioning_laden": "Positioning + laden",
+         "laden_only": "Laden only", "positioning_and_return": "Positioning + laden + ballast kembali"}
+LEGS = {"positioning": "Ballast menuju pelabuhan muat", "laden": "Laden", "return": "Ballast kembali"}
 
 
 def commercial_brief(result, market=None):
@@ -17,7 +27,8 @@ def commercial_brief(result, market=None):
     load, discharge = case["ports"]["load"], case["ports"]["discharge"]
     route = " → ".join(", ".join(clean(port[key]) for key in ("name", "country") if port[key])
                        for port in (load, discharge))
-    checks_labels = {**CHECK, "VOLUME": "Volume tangki (98%)"} if case["commodity"] == "ammonia" else CHECK
+    current_gas = is_current_gas(case)
+    checks_labels = GAS_CHECK if current_gas else {**CHECK, "VOLUME": "Volume tangki (98%)"} if case["commodity"] == "ammonia" else CHECK
     candidates = [result["classes"][name]["nominal"] for name in rec["selected"]]
     lines = ["# Commercial Brief", "",
         f"**{route}** · {COMMODITIES[case['commodity']]} · {n(case['cargo_mt'])} MT",
@@ -36,24 +47,24 @@ def commercial_brief(result, market=None):
                 lines.append(f"| {name} | {status} | — | — |")
     if market:
         lines += ["", "## Pembanding pasar", "",
-                  "| Jenis | Rute / pasar | Muatan (MT) | USD/MT | Sumber |",
-                  "|---|---|---:|---:|---|"]
+                  "| Jenis | Komoditas | Rute / pasar | Muatan (MT) | USD/MT | Sumber |",
+                  "|---|---|---|---:|---:|---|"]
         for name, scenarios in result["classes"].items():
             row = scenarios["nominal"]
             indication = n(row.get("minimum_offer_usd_mt")) if row["feasible"] else "—"
-            lines.append(f"| Indikasi freight | {name} | {n(row['cargo_mt'])} | {indication} | Freight Desk |")
+            lines.append(f"| Indikasi freight | {COMMODITIES[case['commodity']]} | {name} | {n(row['cargo_mt'])} | {indication} | Freight Desk |")
         for row in [*market["voyages"], *market["prices"]]:
             kind = "Freight pasar" if row["kind"] == "freight" else "Harga " + row["basis"]
             price = n(row["low"]) if row["low"] == row["high"] else f"{n(row['low'])}–{n(row['high'])}"
             label = clean(row["label"])
             if row.get("route_scope") == "destination":
                 label += " (asal berbeda)"
-            lines.append(f"| {kind} | {label} | {n(row.get('cargo_mt'))} | {price} | {row['publisher']} · {row['observation_date']} |")
+            lines.append(f"| {kind} | {row['product_label']} | {label} | {n(row.get('cargo_mt'))} | {price} | {row['publisher']} · {row['observation_date']} |")
         if not market["voyages"] and not market["prices"]:
-            lines.append("| — | Pembanding untuk rute ini belum tersedia. | — | — | — |")
-    lines += ["", "## Dampak tarif jual", ""]
+            lines.append("| — | — | Pembanding untuk rute ini belum tersedia. | — | — | — |")
     commercial = [(name, rows["nominal"].get("commercial")) for name, rows in result["classes"].items()]
     priced = [(name, offer) for name, offer in commercial if offer is not None]
+    lines += ["", "## Dampak tarif jual", ""]
     if priced:
         lines += ["| Indikator | " + " | ".join(name for name, _ in priced) + " |",
                   "|---|" + "---:|" * len(priced)]
@@ -92,6 +103,10 @@ def commercial_brief(result, market=None):
         else:
             label = "Input manual" if status == "manual_override" else "Nilai awal untuk estimasi"
         observed = source.get('observed_on') if status != 'manual_override' else None
+        if current_gas:
+            profile = case["profiles"][name]
+            label = profile.get("hire_source") or "Tarif sewa diisi manual"
+            observed = profile.get("hire_observed_on")
         observed = observed or '—'
         lines += ["", f"Sewa {name} **{n(row['hire_rate_usd_day'])} USD/hari** · {clean(label)} · {observed}"]
     lines += ["", "## Kapasitas dan tindakan", ""]
@@ -108,9 +123,11 @@ def commercial_brief(result, market=None):
     for row in candidates:
         cap = row["capacity"]
         lines.append(f"- {row['vessel_class']}: batas muatan terhitung {n(cap['limit_mt'])} MT; pembatas {checks_labels[cap['binding']]}.")
-        if not result["classes"][row["vessel_class"]]["maximum"]["feasible"]:
-            lines.append("  Batasi jumlah muatan yang ditawarkan atau gunakan kelas kapal yang memenuhi batas atas toleransi.")
-        if cap["checks"][2]["status"] == "NOT_MODELLED":
+        maximum = result["classes"][row["vessel_class"]]["maximum"]
+        if maximum["status"] == "CAPACITY_FAIL":
+            lines.append(f"  Indikasi untuk {n(row['cargo_mt'])} MT. Toleransi +{n(case['tolerance_percent'])}% "
+                         f"({n(maximum['cargo_mt'])} MT) melebihi kapasitas kapal.")
+        if not current_gas and cap["checks"][2]["status"] == "NOT_MODELLED":
             lines.append("  Lengkapi batas draft kedua pelabuhan sebelum menetapkan jumlah muatan.")
         if row["commercial"] and row["commercial"]["surplus_usd"] < 0:
             lines.append(f"  Tarif jual di bawah biaya. Naikkan minimal {n(row['commercial']['rate_change_to_break_even'], minimum=True)} USD/MT sampai {n(row['minimum_offer_usd_mt'])} USD/MT, atau ubah biaya/operasi.")
@@ -121,12 +138,17 @@ def commercial_brief(result, market=None):
     labels = {"minimum": "Minimum", "nominal": "Nominal", "maximum": "Maksimum"}
     for name, scenarios in result["classes"].items():
         for key, row in scenarios.items():
-            status = ("Dapat dihitung" if row["feasible"] else
+            status = ("Estimasi awal" if row["status"] == "PROVISIONAL" else
+                      "Kompatibilitas tidak sesuai" if row["status"] == "COMPATIBILITY_FAIL" else
+                      "Dapat dihitung" if row["feasible"] else
                       input_message(row["error"]) if row.get("error") else "Kapasitas tidak cukup")
             prefix = "|" if single else f"| {name} |"
             lines.append(f"{prefix} {labels[key]} | {n(row['cargo_mt'])} | {n(row.get('days'))} | {n(row.get('minimum_offer_usd_mt'))} | {status} |")
     mode_name = {"factor": "estimasi terms", "calendar": "kalender operasi"}
-    lines += ["", f"Muat **{terms_code(load['terms'])}** ({mode_name[load['time_basis']]}) · Bongkar **{terms_code(discharge['terms'])}** ({mode_name[discharge['time_basis']]})."]
+    if current_gas:
+        gas_assumptions(lines, case, candidates)
+    else:
+        lines += ["", f"Muat **{terms_code(load['terms'])}** ({mode_name[load['time_basis']]}) · Bongkar **{terms_code(discharge['terms'])}** ({mode_name[discharge['time_basis']]})."]
     lines += ["",
         "### Sumber dan waktu", "",
         f"Fearnpulse terakhir diambil: {price_time(case['market_snapshot'].get('fetched_at'))}.",
@@ -157,8 +179,14 @@ def commercial_brief(result, market=None):
         lines += ["", f"Harga bunker diambil pada {price_time(bunker_fetched_at)}."]
     distance_source = case['sources'].get('distance_nm', {})
     distance_label = 'Input manual' if distance_source.get('status') == 'manual_override' else distance_source.get('source_reference', 'Input manual')
-    lines += ["", f"Jarak: {n(case['distance_nm'])} NM; {clean(distance_label)}.",
-        f"Spesifikasi: {clean(case['profile_source']['source_url'])}, versi {clean(case['profile_source']['document_version'])}; nilai tambahan dan perubahan manual tersedia dalam paket kasus."]
+    lines += ["", f"Jarak: {n(case['distance_nm'])} NM; {clean(distance_label)}."]
+    if current_gas:
+        for family in result["classes"]:
+            source = case["sources"].get(f"profiles.{family}.tank_m3", {}).get("source")
+            if source:
+                lines.append(f"- Sumber volume tangki {clean(family)}: {clean(source)}.")
+    else:
+        lines.append(f"Spesifikasi: {clean(case['profile_source']['source_url'])}, versi {clean(case['profile_source']['document_version'])}; nilai tambahan dan perubahan manual tersedia dalam paket kasus.")
     verification = case["profile_source"].get("live_verification")
     if verification:
         status = ("cocok dengan profil tersimpan" if verification["status"] == "verified"
@@ -166,3 +194,62 @@ def commercial_brief(result, market=None):
         lines.append(f"Pemeriksaan Baltic {price_time(verification['checked_at'])} · {status}.")
     lines.append("")
     return "\n".join(lines)
+
+
+def gas_assumptions(lines, case, candidates):
+    gas = case["gas"]
+    lines += ["", f"**Basis voyage:** {SCOPE.get(gas['voyage_scope'], 'Periksa input')}.",
+              f"**Densitas NH₃:** {n(gas['density_mt_m3'])} MT/m³ · {clean(gas['density_source'])}."]
+    if not gas.get("density_condition"):
+        lines.append("- Kondisi aktual untuk densitas belum dicatat.")
+    for key in ("density_condition", "scope_reference"):
+        if gas.get(key):
+            lines.append("- " + clean(gas[key]))
+    for side, label in (("load", "Terminal muat"), ("discharge", "Terminal bongkar")):
+        port = case["ports"][side]
+        if port.get("draft_limit_m") is not None:
+            lines.append(f"- {label} · batas draft {n(port['draft_limit_m'])} m.")
+        if port.get("transfer_method") != "fixed_days":
+            time_basis = port.get("time_basis") or ("calendar" if port.get("transfer_hours_basis") == "working" else "factor")
+            term = terms_code(port.get("terms", "SHINC"))
+            basis = "kalender operasi" if time_basis == "calendar" else "estimasi terms"
+            lines.append(f"- {label} · {term} ({basis}) · margin waktu {n(port.get('time_margin_percent') or '0')}%.")
+        if port.get("terminal_reference") or port.get("compatibility_reference"):
+            sources = " · ".join(clean(port[key]) for key in
+                                 ("terminal_reference", "compatibility_reference", "compatibility_observed_on")
+                                 if port.get(key))
+            lines.append(f"- {label}: {sources}.")
+    for row in candidates:
+        cap = row["capacity"]
+        profile = case["profiles"][row["vessel_class"]]
+        lines += ["", f"**{row['vessel_class']}** · Muatan untuk tagihan {n(row['payable_mt'])} MT "
+                  f"({'sesuai muatan' if row['payable_basis'] == 'loaded' else 'basis kontrak'}).",
+                  f"- Volume muatan {n(cap['volume_required_m3'])} m³ · volume tangki pakai {n(cap['usable_volume_m3'])} m³."]
+        if cap.get("usable_tank_fraction") is not None:
+            lines.append(f"- Fraksi kapasitas indikatif {n(cap['usable_tank_fraction'] * 100)}% dari volume geometris.")
+        else:
+            lines.append("- Basis volume tangki pakai dari input.")
+        lines.append(f"- Konsumsi: VLSFO {n(row['vlsfo_mt'])} MT · LSMGO {n(row['lsmgo_mt'])} MT.")
+        tank_total = cap.get("gross_tank_utilisation_pct")
+        tank_limit = cap.get("usable_limit_utilisation_pct")
+        if tank_limit is not None:
+            total = f"{n(tank_total)}% dari volume total · " if tank_total is not None else ""
+            lines.append(f"- Tangki terisi {total}{n(tank_limit)}% dari batas volume estimasi.")
+        if profile.get("tank_basis_reference"):
+            lines.append("- Dokumen tangki: " + clean(profile["tank_basis_reference"]) + ".")
+        if profile.get("weight_condition"):
+            lines.append("- Kondisi berat kapal: " + clean(profile["weight_condition"]) + ".")
+        if profile.get("compatibility_reference"):
+            evidence = " · ".join(clean(profile[key]) for key in
+                                  ("compatibility_reference", "compatibility_observed_on") if profile.get(key))
+            lines.append("- Bukti kompatibilitas kapal: " + evidence + ".")
+        if cap["unverified_checks"]:
+            lines.append("- Konfirmasi: " + ", ".join(GAS_CHECK[key] for key in cap["unverified_checks"]) + ".")
+        if row.get("unverified_operations"):
+            labels = {"VOYAGE_SCOPE": "cakupan charter", "load": "data terminal muat",
+                      "discharge": "data terminal bongkar", "HIRE_QUOTATION": "sumber dan tanggal tarif sewa",
+                      "HIRE_MARKET_PROXY": "tarif sewa kapal aktual"}
+            lines.append("- Konfirmasi dasar biaya: " + ", ".join(labels[key] for key in row["unverified_operations"]) + ".")
+        for key, leg in row["legs"].items():
+            basis = " · asumsi sama dengan laden" if leg["distance_basis"] == "same_as_laden" else ""
+            lines.append(f"- {LEGS[key]}: {n(leg['distance_nm'])} NM · {n(leg['speed_knots'])} knot · {n(leg['days'])} hari{basis}.")

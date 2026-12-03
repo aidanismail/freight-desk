@@ -10,7 +10,7 @@ from pilog_cfr_dss.application.freight_desk import (
     default_case, evaluate, export_case, import_case, matrix, override, digest, select_terms, sync_fearnpulse)
 from pilog_cfr_dss.calculations.freight_desk import calculate
 from pilog_cfr_dss.sources.fearnpulse import latest_saved
-from pilog_cfr_dss.sources.fertilizer_reports import read_assessments, for_product, _read, destination_context, nearby_freight
+from pilog_cfr_dss.sources.fertilizer_reports import read_assessments, for_product, _read, destination_context, nearby_freight, market_context
 from pilog_cfr_dss.reporting.commercial_brief import commercial_brief
 from tests.unit.test_freight_desk import example
 from pilog_cfr_dss.models.freight_desk import terms_catalog
@@ -116,6 +116,27 @@ class FreightIntegrationTests(unittest.TestCase):
         self.assertTrue(all("prilled" not in r["label"].lower() for r in urea))
         point=next(r for r in rows if r.get("symbol")=="SMEAA04")
         self.assertEqual((point["low"],point["high"]),("120.00","120.00"))
+
+    def test_market_table_labels_product_and_keeps_route_benchmarks_separate(self):
+        snapshot = read_assessments(ROOT)
+        for product, port, country, label in (
+            ("urea_granular", "Mundra", "India", "Urea granular"),
+            ("ammonium_sulphate", "Hai Phong", "Vietnam", "Ammonium sulphate / ZA"),
+            ("ammonium_chloride", "Hai Phong", "Vietnam", "Ammonium chloride"),
+            ("ammonia", "Ulsan", "South Korea", "Amonia"),
+        ):
+            with self.subTest(product=product):
+                context = market_context({"report_snapshot": snapshot, "cargo_mt": "15000", "commodity": product,
+                    "ports": {"load": {"name": "Bontang", "country": "Indonesia"},
+                              "discharge": {"name": port, "country": country}}})
+                self.assertTrue(context["prices"])
+                self.assertTrue(all(row["product_label"] == label for row in context["prices"]))
+                for row in context["voyages"]:
+                    self.assertEqual(row["product_label"], "Pupuk curah kering" if row["product"] == "dry_bulk_fertilizer" else label)
+                if product == "ammonia":
+                    self.assertEqual(context["voyages"][0]["label"], "Bontang → Ulsan")
+                elif product == "urea_granular":
+                    self.assertTrue(all(row["route_scope"] == "destination" for row in context["voyages"]))
 
     def test_hash_cache_mismatch_not_accepted(self):
         p=next((ROOT/"data/sources/market/argus").glob("Argus*Nitrogen*.pdf"))

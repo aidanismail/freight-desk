@@ -435,6 +435,9 @@ def nearby_freight(snapshot, product, ports, cargo):
 def market_context(case):
     snapshot = case["report_snapshot"]
     ports = case["ports"]
+    def label_product(rows):
+        return [dict(row, product_label=COMMODITIES.get(row["product"], "Pupuk curah kering")) for row in rows]
+
     return {"route_filtered": True,
-            "prices": destination_context(snapshot, case["commodity"], ports["discharge"]),
-            "voyages": nearby_freight(snapshot, case["commodity"], ports, case["cargo_mt"])}
+            "prices": label_product(destination_context(snapshot, case["commodity"], ports["discharge"])),
+            "voyages": label_product(nearby_freight(snapshot, case["commodity"], ports, case["cargo_mt"]))}

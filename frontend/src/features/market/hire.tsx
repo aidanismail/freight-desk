@@ -40,10 +40,12 @@ export function Hire({
   family: VesselClass;
   screen?: VesselScreen;
 }) {
-  const field = (path: string, label: string) => (
+  const field = (path: string, label: string, required: boolean) => (
     <Input
       key={path}
       label={label}
+      required={required}
+      optional={!required}
       type={path.endsWith("hire_usd_day") ? "grouped-integer" : "number"}
       value={get(path)}
       change={(v) => edit(path, v || null)}
@@ -53,6 +55,8 @@ export function Hire({
     const source = caseData.sources[path];
     if (path in edits || source?.status === "manual_override")
       return "Tarif diisi manual";
+    if (source?.status === "gas_market_proxy")
+      return `Fearnpulse LPG · estimasi kelas · ${source.observed_on} · konversi 30 hari/bulan`;
     if (source?.benchmark_code) {
       if (source.provider !== "FreightX") return "Tarif dari kasus tersimpan";
       const basis = source.scope === "class_proxy" ? " · Estimasi Ultramax 63.500 DWT"
@@ -65,39 +69,74 @@ export function Hire({
       : "Nilai awal untuk estimasi";
   };
   const isGas = caseData.commodity === "ammonia";
-  const fields = isGas
+  const currentGas = isGas && caseData.formula_version === "FD.5";
+  const profilePath = `profiles.${family}`;
+  const usesActivityRates = currentGas && get(`${profilePath}.port_fuel_basis`) === "by_activity";
+  const fields = currentGas ? [
+    ...GAS_PROFILE,
+    ...(get(`${profilePath}.non_cargo_allowance_mt`) == null
+      ? [["dwcc_mt", "DWCC dari dokumen (MT)"] as [string, string]] : []),
+    ...PROFILE.filter(([key]) => ["dwt_mt", "speed_knots", "sea_vlsfo_mt_day", "sea_lsmgo_mt_day"].includes(key) ||
+      (!usesActivityRates && key.startsWith("port_")))
+  ] : isGas
     ? [...GAS_PROFILE, ...PROFILE.filter(([key]) => key !== "grain_m3")]
     : PROFILE;
   const hirePath = "hire_usd_day" in caseData.profiles[family]
     ? `profiles.${family}.hire_usd_day` : "hire_usd_day";
+  const hireSource = caseData.sources[hirePath];
+  const freightxLink = !(hirePath in edits) && hireSource?.status === "market_benchmark" &&
+    hireSource.provider === "FreightX" && hireSource.source_url === "https://freightx.gr/reports/"
+    ? hireSource.source_url : undefined;
+  const candidate = screen?.candidates?.[family] ?? (screen?.vessel_class === family ? screen : undefined);
+  const fits = candidate?.status === "FITS" || candidate?.status === "PROVISIONAL" || candidate?.status === "CALCULATED";
+  const portDraftEntered = ["load", "discharge"].some(side => get(`ports.${side}.draft_limit_m`) != null);
+  const scope = (caseData.gas as { voyage_scope?: string } | undefined)?.voyage_scope;
+  const vessel = (caseData.profile_source as { vessels?: Record<string, string> }).vessels?.[family];
+  const specRequired = (key: string) => {
+    if (currentGas) {
+      if (["dwt_mt", "dwcc_mt", "ammonia_cargo_limit_mt"].includes(key)) return false;
+      return scope !== "laden_only" || !key.startsWith("ballast_");
+    }
+    return portDraftEntered || !["summer_draft_m", "tpc_mt_cm"].includes(key);
+  };
   return (
     <section className="workspace-section">
       <h2 className="font-black">Kapal dan Tarif Sewa</h2>
       <div className={cn(
         "mb-3 max-w-sm space-y-1.5",
-        screen?.status === "FITS" && "[&_label]:text-lg [&_label]:font-bold [&_label]:text-pilog-primary"
+        fits && "[&_label]:text-lg [&_label]:font-bold [&_label]:text-pilog-primary"
       )}>
-        {field(hirePath, `${family} (USD/hari)`)}
-        <small className="block">{sourceDescription(hirePath)}</small>
-        {isGas && caseData.market_snapshot?.gas_rates?.[family] && (
+        {field(hirePath, `${family} (USD/hari)`, true)}
+        <small className="block">{freightxLink ? (
+          <a href={freightxLink} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-pilog-primary">
+            {sourceDescription(hirePath)}
+          </a>
+        ) : sourceDescription(hirePath)}</small>
+        {currentGas && vessel && <small className="block">Profil kapal · {vessel}</small>}
+        {isGas && !currentGas && caseData.market_snapshot?.gas_rates?.[family] && (
           <small className="block">Fearnpulse LPG · USD {fmt(caseData.market_snapshot.gas_rates[family].value, 0)}/bulan
             {" · "}{caseData.market_snapshot.gas_rates[family].source_observed_on}</small>
         )}
       </div>
-      {screen?.status === "FITS" && <p className="mb-3 text-sm text-pilog-muted">
-        Kapasitas muat estimasi {fmt(screen.limit_mt, 0)} MT
+      {fits && <p className="mb-3 text-sm text-pilog-muted">
+        Kapasitas muat estimasi {fmt(candidate?.limit_mt, 0)} MT
+        {screen?.selection_basis === "nominal_only" && " · Muatan maksimum tidak muat"}
       </p>}
-      {screen?.status === "CAPACITY_FAIL" && <p className="mb-3 text-sm text-pilog-danger" role="status">
-        Muatan melebihi kapasitas {family}. Batas estimasi {fmt(screen.limit_mt, 0)} MT.
+      {candidate?.status === "CAPACITY_FAIL" && <p className="mb-3 text-sm text-pilog-danger" role="status">
+        Muatan melebihi kapasitas {family}. Batas estimasi {fmt(candidate.limit_mt, 0)} MT.
       </p>}
-      {screen?.status === "INPUT_ERROR" && <p className="mb-3 text-sm text-pilog-danger" role="status">
+      {candidate?.status === "INPUT_ERROR" && <p className="mb-3 text-sm text-pilog-danger" role="status">
         {isGas ? `Lengkapi spesifikasi ${family} untuk menghitung batas muat.`
           : `Periksa spesifikasi ${family} dan batas draft pelabuhan.`}
       </p>}
+      {candidate?.status === "COMPATIBILITY_FAIL" && <p className="mb-3 text-sm text-pilog-danger" role="status">
+        Kapal atau terminal tidak sesuai untuk amonia.
+      </p>}
       <details>
         <summary>Spesifikasi dan konsumsi bahan bakar</summary>
-        <div className="grid grid-cols-1 gap-3.5 min-[420px]:grid-cols-2 lg:grid-cols-3 [&>*]:min-w-0">
-          {fields.map(([key, label]) => field(`profiles.${family}.${key}`, label))}
+        {usesActivityRates && <p className="mb-3 text-sm text-pilog-muted">Konsumsi pelabuhan mengikuti rincian pada paket kasus.</p>}
+        <div className="form-grid grid grid-cols-1 gap-3.5 min-[420px]:grid-cols-2 lg:grid-cols-3 [&>*]:min-w-0">
+          {fields.map(([key, label]) => field(`profiles.${family}.${key}`, label, specRequired(key)))}
         </div>
       </details>
     </section>

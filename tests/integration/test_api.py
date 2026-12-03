@@ -7,7 +7,7 @@ from unittest.mock import call, patch
 from fastapi.testclient import TestClient
 
 from pilog_cfr_dss.api.main import create_app, normalize_inputs
-from pilog_cfr_dss.application.freight_desk import default_case, export_case, import_case
+from pilog_cfr_dss.application.freight_desk import default_case, export_case, gas_profiles, import_case
 from pilog_cfr_dss.calculations.freight_desk import _scenario
 from pilog_cfr_dss.sources.freightx import REPORT_URL, parse_report, refresh_report
 from datetime import datetime, timezone
@@ -33,13 +33,16 @@ class FreightApiTests(TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()["case"]
 
-    def test_ammonia_uses_98_percent_tanks_and_costs_a_return_leg(self):
-        case = self.market_case()
-        switched = self.client.post("/api/v1/cases/commodity", json={
-            "case": case, "edits": {"commodity": "ammonia", "cargo_mt": "3000"},
-        })
-        self.assertEqual(switched.status_code, 200, switched.text)
-        ammonia = switched.json()["case"]
+    def test_legacy_fd4_ammonia_uses_98_percent_tanks_and_costs_a_return_leg(self):
+        case = normalize_inputs(self.market_case())
+        profiles, sources, reference = gas_profiles(ROOT)
+        ammonia = {**case, "commodity": "ammonia", "cargo_mt": "3000", "profiles": profiles,
+                   "profile_source": reference, "sources": {**case["sources"], **sources},
+                   "vessel_drafts": {"dry": {key: case[key] for key in
+                       ("profiles", "profile_source", "formula_version", "report_snapshot", "sources")}}}
+        imported = self.client.post("/api/v1/cases/import", content=export_case(ammonia))
+        self.assertEqual(imported.status_code, 200, imported.text)
+        ammonia = imported.json()["case"]
         self.assertEqual(set(ammonia["profiles"]), {"SR", "Handy SR"})
         ammonia.pop("stowage_factor_m3_mt")
         ammonia.pop("sf_unit")
@@ -83,17 +86,21 @@ class FreightApiTests(TestCase):
 
     def test_automatic_capacity_selection_only_costs_the_selected_class(self):
         case = self.market_case()
-        for cargo, expected in ((30000, "Handysize"), (35000, "Handysize"), (45000, "Supramax"), (60000, "Ultramax"), (70000, "Ultramax")):
+        for cargo, expected in ((30000, "Handysize"), (35000, "Supramax"), (45000, "Supramax"),
+                                (55000, "Ultramax"), (60000, None), (70000, None)):
             with self.subTest(cargo=cargo), patch("pilog_cfr_dss.calculations.freight_desk._scenario", wraps=_scenario) as scenario:
                 response = self.client.post("/api/v1/evaluate", json={"case": case, "edits": {"cargo_mt": str(cargo)}})
+                if expected is None:
+                    self.assertEqual(response.status_code, 422, response.text)
+                    self.assertIn("melebihi kapasitas", response.json()["detail"])
+                    scenario.assert_not_called()
+                    continue
                 self.assertEqual(response.status_code, 200, response.text)
                 body = response.json()
                 result = body["result"]
                 self.assertEqual(list(result["classes"]), [expected])
                 self.assertEqual({item.args[1] for item in scenario.call_args_list}, {expected})
-                self.assertEqual(result["classes"][expected]["nominal"]["feasible"], cargo < 70000)
-                if cargo == 35000:
-                    self.assertFalse(result["classes"][expected]["maximum"]["feasible"])
+                self.assertTrue(result["classes"][expected]["maximum"]["feasible"])
                 self.assertNotIn("Formula FD.", body["brief"])
                 self.assertNotIn("SHA-256", body["brief"])
 
@@ -114,6 +121,64 @@ class FreightApiTests(TestCase):
                     self.assertEqual(response.status_code, 200, response.text)
                     self.assertEqual((response.json()["vessel_class"], response.json()["status"]), (family, status))
             scenario.assert_not_called()
+
+    def test_automatic_selection_uses_upper_tolerance_and_replays_legacy_policy(self):
+        case = self.market_case()
+        edits = {"cargo_mt": "55000", "tolerance_percent": "10"}
+        response = self.client.post("/api/v1/evaluate", json={"case": case, "edits": edits})
+        self.assertEqual(response.status_code, 200, response.text)
+        result = response.json()["result"]
+        self.assertEqual(result["vessel_class"], "Ultramax")
+        self.assertEqual(result["eligible_vessels"], ["Ultramax"])
+        self.assertEqual(result["selection_basis"], "full_tolerance")
+        rows = result["classes"]["Ultramax"]
+        self.assertEqual(Decimal(rows["nominal"]["cargo_mt"]), 55000)
+        self.assertEqual(Decimal(rows["maximum"]["cargo_mt"]), 60500)
+        self.assertTrue(rows["maximum"]["feasible"])
+        for row in rows.values():
+            self.assertAlmostEqual(Decimal(row["freight_usd_mt"]) * Decimal(row["cargo_mt"]), Decimal(row["total_usd"]), places=10)
+        screen = self.client.post("/api/v1/cases/vessel-screen", json={"case": case, "edits": edits}).json()
+        self.assertEqual(screen["vessel_class"], "Ultramax")
+        self.assertEqual(screen["smallest_nominal_fit"], "Supramax")
+
+        # A tighter hold-volume limit on Ultramax disqualifies it even though DWT is unchanged.
+        tightened = self.client.post("/api/v1/evaluate", json={"case": case, "edits": {
+            **edits, "stowage_factor_m3_mt": "1.34",
+        }})
+        self.assertEqual(tightened.status_code, 422, tightened.text)
+        with patch("pilog_cfr_dss.calculations.freight_desk._scenario", wraps=_scenario) as scenario:
+            for family in ("Handysize", "Supramax"):
+                rejected = self.client.post("/api/v1/evaluate", json={"case": case, "edits": edits, "vessel_class": family})
+                self.assertEqual(rejected.status_code, 422, rejected.text)
+            scenario.assert_not_called()
+
+        legacy = dict(case)
+        legacy.pop("vessel_selection_policy")
+        response = self.client.post("/api/v1/evaluate", json={"case": legacy, "edits": edits})
+        self.assertEqual(response.status_code, 200, response.text)
+        body = response.json()
+        result = body["result"]
+        self.assertEqual(result["vessel_class"], "Supramax")
+        rows = result["classes"]["Supramax"]
+        self.assertTrue(rows["nominal"]["feasible"])
+        self.assertEqual(Decimal(rows["nominal"]["capacity"]["limit_mt"]).quantize(Decimal("0.01")), Decimal("55026.62"))
+        self.assertEqual(Decimal(rows["maximum"]["cargo_mt"]), 60500)
+        self.assertEqual(rows["maximum"]["status"], "CAPACITY_FAIL")
+        self.assertEqual(result["recommendation"]["status"], "LIMIT_QUANTITY")
+        self.assertIn("Indikasi untuk 55.000,00 MT.", body["brief"])
+        self.assertIn("(60.500,00 MT) melebihi kapasitas kapal.", body["brief"])
+
+        nominal_only = self.client.post("/api/v1/evaluate", json={
+            "case": case, "edits": {**edits, "tolerance_percent": "0"},
+        }).json()["result"]
+        self.assertEqual(nominal_only["recommendation"]["status"], "PREPARE_OFFER")
+        self.assertEqual(nominal_only["classes"]["Supramax"]["nominal"], rows["nominal"])
+
+        larger = self.client.post("/api/v1/evaluate", json={
+            "case": case, "edits": edits, "vessel_class": "Ultramax",
+        }).json()["result"]
+        self.assertEqual(larger["recommendation"]["status"], "PREPARE_OFFER")
+        self.assertTrue(larger["classes"]["Ultramax"]["maximum"]["feasible"])
 
     def test_vessel_preview_waits_for_incomplete_numeric_fields(self):
         case = self.market_case()
@@ -164,7 +229,7 @@ class FreightApiTests(TestCase):
         nominal = body["result"]["classes"]["Ultramax"]["nominal"]
         self.assertTrue(nominal["feasible"])
         self.assertEqual(nominal["hire_rate_usd_day"], "21000")
-        self.assertIn("| Indikasi freight | Ultramax |", body["brief"])
+        self.assertIn("| Indikasi freight | Urea granular | Ultramax |", body["brief"])
         replay = self.client.post("/api/v1/evaluate", json={"case": self.opened()}).json()
         self.assertEqual(replay["result"]["input_sha256"], before["result"]["input_sha256"])
         self.assertEqual(replay["result"]["classes"], before["result"]["classes"])

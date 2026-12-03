@@ -1,8 +1,6 @@
 // Display precision by unit. Values passed to the calculation remain unchanged.
 export const inputPrecision: Record<string, number> = {
-  "Stowage factor (m³/MT)": 3,
   "Summer draft (m)": 1,
-  "Batas draft (m)": 3,
   "TPC (MT/cm)": 1,
   "Kecepatan laden (knot)": 1,
   "Jarak laut (NM)": 0,
@@ -22,7 +20,7 @@ export const inputPrecision: Record<string, number> = {
   "Ultramax (USD/hari)": 0,
   "SR (USD/hari)": 0,
   "Handy SR (USD/hari)": 0,
-  "Kecepatan ballast (knot)": 1,
+  "Kecepatan ballast (knot)": 2,
   "Tarif sewa kedua kelas (USD/hari)": 0,
   "DWT (MT)": 0,
   "Volume palka (m³)": 0,
@@ -58,9 +56,10 @@ export function parseNumberInput(text: string, integerOnly: boolean, decimals: n
 export function fmt(value: unknown, decimals = 2): string {
   if (typeof value !== "number" && typeof value !== "string") return "—";
   if ((typeof value === "string" && !value.trim()) || !Number.isFinite(Number(value))) return "—";
+  const fractionDigits = Math.min(decimals, 2);
   const formatter = new Intl.NumberFormat("id-ID", {
-    minimumFractionDigits: decimals,
-    maximumFractionDigits: decimals,
+    minimumFractionDigits: fractionDigits,
+    maximumFractionDigits: fractionDigits,
     roundingMode: "floor"
   });
   const formatDecimal = formatter.format as (value: string | number) => string;

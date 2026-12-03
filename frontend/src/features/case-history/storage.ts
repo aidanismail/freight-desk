@@ -70,11 +70,11 @@ export function readHistory(): HistoryEntry[] {
 
 export function storeCalculation({ case: caseData, result, brief, market, package_format }: Evaluation,
   id: string, previous?: Pick<HistoryEntry, "savedAt">): void {
-  const { vessel_class, vessel_selection, classes, recommendation, input_sha256 } = result;
+  const { vessel_class, vessel_selection, eligible_vessels, classes, recommendation, input_sha256 } = result;
   const entry: HistoryEntry = {
     id,
     savedAt: previous?.savedAt ?? new Date().toISOString(),
-    evaluation: { case: caseData, result: { vessel_class, vessel_selection, classes, recommendation, input_sha256 }, brief, market, package_format }
+    evaluation: { case: caseData, result: { vessel_class, vessel_selection, eligible_vessels, classes, recommendation, input_sha256 }, brief, market, package_format }
   };
   window.localStorage.setItem(historyPrefix + id, JSON.stringify(entry));
 }

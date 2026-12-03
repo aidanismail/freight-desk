@@ -44,6 +44,21 @@ const capacityFields = [
 
 type CaseResponse = { case: Case; market_fallback: boolean };
 
+function needsAmmoniaDefaults(data: Case, edits: Fields) {
+  if (data.commodity !== "ammonia" || data.formula_version !== "FD.5") return false;
+  const missing = (path: string, value: unknown) =>
+    !(path in edits) && value == null && data.sources[path]?.status !== "manual_override";
+  return Object.entries(data.ports).some(([side, port]) =>
+    missing(`ports.${side}.port_da_usd`, port.port_da_usd) ||
+    ((!port.transfer_method || port.transfer_method === "mt_day") &&
+      missing(`ports.${side}.transfer_value`, port.transfer_value))
+  ) || Object.entries(data.profiles).some(([family, profile]) =>
+    ["speed_knots", "ballast_speed_knots", "hire_usd_day"].some(key =>
+      missing(`profiles.${family}.${key}`, profile[key])
+    )
+  );
+}
+
 export function App() {
   const [catalog, setCatalog] = useState<Catalog>();
   const [caseData, setCase] = useState<Case>();
@@ -115,10 +130,16 @@ export function App() {
     navigate(id);
     setResult(previousResult);
     setMarketChanged(Boolean(draft?.marketChanged));
+    if (data.commodity === "ammonia" && (previousResult || data.case_id !== id)) return;
+    const changes = draft?.edits ?? {};
+    const fillDefaults = !saved && needsAmmoniaDefaults(data, changes);
     const refresh = await request<CaseResponse & { prices_changed: boolean; market: MarketData }>(
-      "/cases/refresh-market", { case: data }
+      "/cases/refresh-market", fillDefaults
+        ? { case: data, edits: changes, fill_ammonia_defaults: true }
+        : { case: data }
     );
     setCase(refresh.case);
+    if (fillDefaults) setEdits({});
     if (refresh.prices_changed && previousResult) {
       setResult(undefined);
       setMarketChanged(true);
@@ -151,17 +172,25 @@ export function App() {
   }, [activeEntry, caseData, edits, result, marketChanged, vesselChoice]);
   const cargo = get("cargo_mt");
   const isGas = caseData?.commodity === "ammonia";
+  const currentGas = isGas && caseData?.formula_version === "FD.5";
   const stowageFactor = get("stowage_factor_m3_mt");
-  const cargoReady = Number.isFinite(Number(cargo)) && Number(cargo) >= 1;
+  const cargoReady = Number.isFinite(Number(cargo)) && (currentGas ? Number(cargo) > 0 : Number(cargo) >= 1);
   const stowageReady = isGas ||
     (Number.isFinite(Number(stowageFactor)) && Number(stowageFactor) > 0);
   const capacityInput =
     caseData && cargoReady && stowageReady
-      ? JSON.stringify({
+      ? currentGas ? JSON.stringify({
           vessel_class: vesselChoice ?? "auto",
+          use_full_tolerance: true,
+          case: caseData,
+          edits
+        }) : JSON.stringify({
+          vessel_class: vesselChoice ?? "auto",
+          use_full_tolerance: true,
           case: {
             sources: {},
             cargo_mt: cargo,
+            tolerance_percent: get("tolerance_percent"),
             formula_version: caseData.formula_version,
             commodity: caseData.commodity,
             ...(!isGas && { stowage_factor_m3_mt: stowageFactor }),
@@ -185,6 +214,10 @@ export function App() {
           }
         })
       : undefined;
+  const screen = vesselPreview?.input === capacityInput ? vesselPreview?.screen : undefined;
+  const screening = capacityInput != null && vesselPreview?.input !== capacityInput;
+  const cannotFit = screen?.selection_basis != null ? screen.selection_basis !== "full_tolerance"
+    : screen?.status === "CAPACITY_FAIL" || screen?.status === "COMPATIBILITY_FAIL";
   useEffect(() => {
     if (!capacityInput) return;
     let current = true;
@@ -220,7 +253,9 @@ export function App() {
 
   function edit(path: string, value: unknown) {
     setEdits((prev) => ({ ...prev, [path]: value }));
-    if (path === "cargo_mt" || path === "stowage_factor_m3_mt" || path.endsWith(".draft_limit_m"))
+    if (path === "cargo_mt" || path === "tolerance_percent" || path === "stowage_factor_m3_mt" ||
+        path.endsWith(".draft_limit_m") ||
+        (path.startsWith("profiles.") && capacityFields.some(field => path.endsWith(`.${field}`))))
       setVesselChoice(undefined);
     setResult(undefined);
     setMarketChanged(false);
@@ -282,10 +317,19 @@ export function App() {
         case: caseData,
         edits,
         vessel_class: vesselClass ?? vesselChoice ?? "auto",
+        use_full_tolerance: true,
         use_current_profiles: vesselClass !== undefined
       });
       applyResult(response);
       if (!vesselClass) scrollToResult();
+    });
+  }
+  async function upgradeAmmonia() {
+    if (!caseData) return;
+    await run("Menyalin kasus amonia…", async () => {
+      const response = await request<{ case: Case }>("/cases/upgrade-ammonia", { case: caseData, edits });
+      reset(response.case);
+      navigate(response.case.case_id);
     });
   }
   async function saveCaseName(value: string) {
@@ -480,6 +524,20 @@ export function App() {
           )}
           {catalog && caseData && (
             <>
+              {isGas && !currentGas && <div className="mb-3 flex flex-wrap items-center gap-3">
+                <p className="text-sm text-pilog-muted">Kasus amonia historis memakai asumsi yang tersimpan.</p>
+                <Button variant="outline" disabled={Boolean(busy)} onClick={() => void upgradeAmmonia()}>
+                  Salin ke model amonia baru
+                </Button>
+              </div>}
+              {needsAmmoniaDefaults(caseData, edits) && (
+                <div className="mb-3 flex flex-wrap items-center gap-3">
+                  <p className="text-sm text-pilog-muted">Ada input amonia yang masih kosong.</p>
+                  <Button variant="outline" disabled={Boolean(busy)} onClick={() => void upgradeAmmonia()}>
+                    Salin dengan default amonia
+                  </Button>
+                </div>
+              )}
               <fieldset className="min-w-0" disabled={Boolean(busy)}>
                 <Voyage
                   caseData={caseData}
@@ -495,21 +553,16 @@ export function App() {
                   edit={edit}
                   edits={edits}
                   family={
-                    vesselChoice
-                    ?? (vesselPreview?.input === capacityInput ? vesselPreview?.screen?.vessel_class : undefined)
+                    vesselChoice ?? screen?.vessel_class
                     ?? Object.keys(caseData.profiles)[0] as VesselClass
                   }
-                  screen={
-                    vesselPreview?.input === capacityInput
-                      ? vesselPreview?.screen
-                      : undefined
-                  }
+                  screen={screen}
                 />
                 <div className="mt-0.5 mb-[18px] flex justify-end">
                   <Button
                     size="lg"
                     className="w-full sm:w-auto"
-                    disabled={!cargoReady || !stowageReady}
+                    disabled={!cargoReady || !stowageReady || screening || cannotFit}
                     onClick={() => void evaluate()}
                   >
                     Hitung Freight

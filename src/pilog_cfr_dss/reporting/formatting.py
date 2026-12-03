@@ -10,12 +10,25 @@ INPUT_MESSAGES = {
     "INVALID_PORT_TERMS_OR_RATE": "Periksa laytime terms dan isi kapasitas muat serta bongkar lebih dari 0 MT/hari.",
     "INVALID_BULK_CAPACITY": "Periksa DWT, volume palka, dan berat yang dialokasikan untuk bunker serta perlengkapan kapal.",
     "INVALID_CARGO_CAPACITY": "Periksa DWT, kapasitas volume kapal, dan alokasi berat bunker serta perlengkapan kapal.",
+    "OFFER_CAPACITY_FAIL": "Muatan maksimum sesuai toleransi melebihi kapasitas kapal. Sesuaikan muatan atau toleransi.",
+    "OFFER_CAPACITY_INPUT_REQUIRED": "Lengkapi spesifikasi kapal dan batas muat untuk memeriksa kapasitas.",
+    "OFFER_COMPATIBILITY_FAIL": "Kapal atau terminal tidak sesuai untuk amonia.",
     "INVALID_STOWAGE_FACTOR": "Isi stowage factor lebih dari nol.",
     "INVALID_DRAFT_SCREEN": "Periksa batas draft pelabuhan, summer draft, dan TPC.",
     "INVALID_DISTANCE_OR_SPEED": "Isi jarak laut dan kecepatan kapal lebih dari nol.",
     "HIRE_MUST_BE_POSITIVE": "Isi tarif sewa kapal lebih dari 0 USD/hari.",
     "INVALID_OR_DUPLICATE_OTHER_COST": "Periksa biaya tambahan dan hapus baris yang ganda.",
     "CASE_PACKAGE_HASH_MISMATCH": "Isi file kasus telah berubah. Buka file asli yang diekspor dari Freight Desk.",
+    "GAS_TRANSFER_REQUIRED": "Pilih metode transfer di terminal muat dan bongkar.",
+    "GAS_CAPACITY_INPUT_REQUIRED": "Isi volume serta basis kapasitas tangki.",
+    "GAS_PORT_FUEL_BASIS_REQUIRED": "Pilih basis konsumsi bahan bakar di pelabuhan.",
+    "INCOMPATIBLE_GAS_HIRE_BENCHMARK": "Gunakan quotation sewa kapal gas sesuai kelas kapal.",
+    "INVALID_AMMONIA_DENSITY": "Densitas amonia harus sesuai nilai baku Freight Desk.",
+    "CHOOSE_DWCC_OR_ALLOWANCE": "Isi DWCC atau total berat selain muatan. Gunakan satu basis.",
+    "INVALID_USABLE_TANK_FRACTION": "Isi fraksi volume tangki lebih dari 0 sampai dengan 1.",
+    "INVALID_CALENDAR_WINDOWS": "Isi jam kerja terminal yang valid.",
+    "GAS_ACTIVITY_STAGE_REQUIRED": "Pilih posisi aktivitas tambahan dalam voyage.",
+    "LEGACY_AMMONIA_CASE_REQUIRED": "Buka kasus amonia FD.4 untuk menyalinnya ke model baru.",
 }
 FIELD_LABELS = {
     "cargo_mt": "muatan", "tolerance_percent": "toleransi muatan", "distance_nm": "jarak laut",
@@ -26,6 +39,10 @@ FIELD_LABELS = {
     "summer_draft_m": "summer draft", "volume tangki": "volume tangki",
     "kecepatan ballast": "kecepatan ballast",
     "selling_freight_usd_mt": "tarif jual freight", "time_margin_percent": "margin waktu",
+    "Gas TC hire USD/day": "tarif sewa kapal gas (USD/hari)", "load.port_da_usd": "DA terminal muat",
+    "discharge.port_da_usd": "DA terminal bongkar", "transfer_value": "laju atau durasi transfer",
+    "return.distance_nm": "jarak ballast kembali", "positioning.distance_nm": "jarak ballast menuju muat",
+    "tank_m3": "volume tangki", "VLSFO": "harga VLSFO", "LSMGO": "harga LSMGO",
 }
 
 

@@ -28,7 +28,13 @@ Buka [http://127.0.0.1:8000](http://127.0.0.1:8000).
 
 Buka paket contoh `tests/fixtures/fd3_bontang_hai_phong.json`, lalu klik **Hitung Freight**.
 
-**Dry bulk** memilih Handysize, Supramax Tess58, atau Ultramax untuk satu arah. **Amonia** memilih SR atau Handy SR untuk voyage pulang-pergi. Kapasitas tangki amonia memakai pengisian 98% dan densitas 0,684 MT/m³. Untuk menghitung freight amonia, isi tarif sewa harian dan lengkapi spesifikasi yang kosong. Tarif LPG bulanan Fearnpulse ditampilkan sebagai pembanding. Basis estimasi SR berasal dari Form C amonia Epsilongas. Untuk Handy SR, kapasitas tangki mengacu ke Navigator Yauza. Isi DWT, draft bila digunakan, dan konsumsi dari spesifikasi kapal kandidat.
+**Dry bulk** memilih Handysize, Supramax Tess58, atau Ultramax untuk satu arah. **Amonia FD.5** memakai densitas perencanaan **0,6814 MT/m³** dan memilih SR atau Handy SR. Pemilihan otomatis memprioritaskan kelas terkecil yang memuat batas atas toleransi. Freight dihitung per skenario untuk kelas yang lulus pemeriksaan tersebut. Fraksi 98% merupakan asumsi awal untuk volume tangki geometris. Gunakan kapasitas serta kompatibilitas yang telah dikonfirmasi pemilik kapal dan terminal untuk keperluan operasional.
+
+Kasus amonia baru memakai contoh 3.000 MT jika muatan awal belum diedit. Profil SR memakai Epsilongas dan profil Handy SR memakai MT Nashwan sesuai Form C. Tarif sewa awal adalah perkiraan kelas LPG Fearnpulse dalam USD/bulan dibagi 30, dibulatkan ke USD/hari. Tarif, spesifikasi, dan angka operasi tetap bisa disesuaikan. Draft, batas muatan pada draft, dan harga jual bisa dikosongkan. [Fearnpulse LPG](https://fearnpulse.com/#3)
+
+Kasus amonia baru memakai preset Operasi Pelabuhan yang sama dengan dry bulk, termasuk laju transfer dalam MT/hari, biaya pelabuhan, SHINC, dan margin waktu. Ubah angka sesuai data terminal, lalu isi tarif sewa harian serta spesifikasi dan konsumsi kapal yang masih kosong. Batas draft pelabuhan diisi dalam meter. Untuk amonia, masukkan juga batas muatan dalam MT dari data kapal atau terminal bila tersedia. Kasus baru memakai round voyage dengan jarak ballast mengikuti jarak laden dan tonase skenario sebagai dasar tagihan. Pemeriksaan yang belum terverifikasi tetap terlihat di Commercial Brief. Spread Matrix meminta data terminal pengganti saat rute berubah.
+
+Kasus amonia FD.4 menyimpan basis 0,684 MT/m³ dan return leg simetris. Tombol **Salin ke model amonia baru** membuat kasus FD.5 terpisah dengan preset operasi pelabuhan. Periksa kembali preset, tarif, dan spesifikasi kapal sesuai kasus. Contoh numerik pengujian tersedia di `tests/fixtures/ammonia_fd5_golden.json`. [Spesifikasi amonia](docs/AMMONIA_FREIGHT_ENGINE_HANDOVER.md)
 
 Pilihan pelabuhan dan koordinat ada di `data/catalogs/ports.json`. Jarak laut diestimasi dengan Searoute.
 
@@ -52,7 +58,7 @@ Saat pelabuhan muat atau bongkar berubah, Freight Desk mengambil harga bunker Sh
 | Turki dan pelabuhan Laut Hitam | [Istanbul](https://shipandbunker.com/prices/emea/medabs/tr-ist-istanbul) |
 | Timur Tengah, India dan Richards Bay di sisi Samudra Hindia | [Fujairah](https://shipandbunker.com/prices/emea/me/ae-fjr-fujairah) |
 
-Benchmark bunker mewakili harga indikatif USD/MT. Untuk pengisian di pelabuhan tertentu, gunakan quotation pemasok. Jika pembaruan gagal, sistem hanya boleh memakai harga terakhir dari hub yang sama dan menampilkan tanggalnya. Jika hub tersebut belum memiliki harga tersimpan, kolom harga tetap kosong.
+Benchmark bunker mewakili harga indikatif USD/MT. Untuk pengisian di pelabuhan tertentu, gunakan quotation pemasok. Jika pembaruan gagal, sistem hanya boleh memakai harga terakhir dari hub yang sama dan menampilkan tanggalnya. Katalog menyertakan snapshot cadangan Singapore. Jika hub lain belum memiliki harga tersimpan, pengguna mengisi harga secara manual.
 
 Saat halaman dimuat ulang atau **Kasus baru** dibuka, sistem memeriksa tabel spot Baltic di FreightX dan menyimpan laporan valid terbaru. Jika sumber gagal diakses, sistem memakai snapshot valid terakhir dan tetap menampilkan tanggal laporan.
 
