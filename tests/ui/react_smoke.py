@@ -1,6 +1,7 @@
 """Exercise the compiled React app and FastAPI together in a local browser."""
 from pathlib import Path
 import json
+import re
 import socket
 import subprocess
 import sys
@@ -140,7 +141,13 @@ with patch('pilog_cfr_dss.api.main.refresh_report', return_value=freightx), patc
             expect(page.get_by_role("heading", name="Commercial Brief", exact=True)).to_be_visible()
             card = page.get_by_role("article", name="Ringkasan Commercial Brief")
             expect(card.get_by_text("Bontang, Indonesia → Mundra, India", exact=True)).to_be_visible()
-            expect(page.get_by_role("rowheader", name="Indikasi freight", exact=True)).to_be_visible()
+            expect(card.get_by_text("Indikasi freight", exact=True)).to_be_visible()
+            indication_row = page.get_by_role("row").filter(
+                has=page.get_by_role("rowheader", name="Indikasi freight", exact=True)
+            )
+            indication_amount = indication_row.get_by_role("cell").nth(2)
+            expect(indication_amount).to_have_text(re.compile(r"^\d[\d.]*,\d{2}$"))
+            expect(card.get_by_text(f"{indication_amount.inner_text()} USD/MT", exact=True)).to_be_visible()
             expect(card.get_by_text("4.015 NM", exact=False)).to_be_visible()
             expect(card.locator("dl").first.locator("dt")).to_have_count(6)
             expect(card.get_by_text("Quantity", exact=True)).to_be_visible()

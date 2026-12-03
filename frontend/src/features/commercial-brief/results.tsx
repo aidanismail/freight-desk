@@ -75,10 +75,23 @@ function FreightCard({
       aria-label="Ringkasan Commercial Brief"
       className="mt-4 overflow-hidden rounded-xl border border-pilog-line border-t-[3px] border-t-pilog-primary"
     >
-      <div className="bg-pilog-notice/75 p-4 sm:px-5">
-        <h3 className="mb-1 wrap-anywhere text-base">{route}</h3>
-        <p className="text-sm text-pilog-muted">{commodity} · {fmt(data.distance_nm, 0)} NM</p>
-        {!row.feasible && <p className="mt-2 text-sm font-medium">{action}</p>}
+      <div className="grid gap-4 bg-pilog-notice/75 p-4 sm:px-5 md:grid-cols-[auto_minmax(0,1fr)] md:items-center md:gap-6">
+        <div>
+          <p className="text-sm font-medium text-pilog-muted">Indikasi freight</p>
+          {row.feasible && row.minimum_offer_usd_mt != null ? (
+            <p className="mt-1 text-3xl leading-tight font-bold tracking-tight text-pilog-action tabular-nums">
+              {fmt(row.minimum_offer_usd_mt)}{" "}
+              <span className="text-sm font-semibold tracking-normal text-pilog-muted">USD/MT</span>
+            </p>
+          ) : (
+            <p className="mt-1 text-sm font-semibold text-pilog-danger">Belum dapat dihitung</p>
+          )}
+        </div>
+        <div className="min-w-0 border-t border-pilog-line pt-3 md:border-t-0 md:border-l md:pt-0 md:pl-6">
+          <h3 className="mb-1 wrap-anywhere text-base">{route}</h3>
+          <p className="text-sm text-pilog-muted">{commodity} · {fmt(data.distance_nm, 0)} NM</p>
+          {!row.feasible && <p className="mt-2 text-sm font-medium">{action}</p>}
+        </div>
       </div>
       <dl className="grid grid-cols-2 gap-x-4 gap-y-3 p-4 sm:p-5 lg:grid-cols-3">
         {details.map(([label, value]) => (
