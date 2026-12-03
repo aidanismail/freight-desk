@@ -163,6 +163,15 @@
     "source": "Searoute 1.6.0 port catalog"
   },
   {
+    "name": "Gresik",
+    "country": "Indonesia",
+    "locode": "IDGRE",
+    "coordinates": [112.666667, -7.15],
+    "source": "NGA Pub. 163 §3.43 Gresik anchorage; Selat Surabaya connection to Searoute",
+    "reference": "https://msi.nga.mil/api/publications/download?key=16694491%2FSFH00000%2FPub163bk.pdf#page=109",
+    "sea_connections": [[[112.668915, -7.137686]]]
+  },
+  {
     "name": "Hai Phong",
     "country": "Vietnam",
     "locode": "VNHPH",
@@ -288,6 +297,16 @@
     "source": "UN/LOCODE"
   },
   {
+    "name": "Lhokseumawe",
+    "country": "Indonesia",
+    "locode": "IDLSW",
+    "coordinates": [97.037403, 5.258111],
+    "source": "Kemenhub KM 62/2020, Krueng Geukueh outer buoy and 0.5 NM channel; estimated Malacca Strait connections",
+    "reference": "https://jdih.dephub.go.id/peraturan/detail?data=4mLfQcxvqkOKjYYDHnPK944TwRSXGlQem4eU2bpEj3Kd4q9VfcyERyU4fSf24H2ZLK4Uq6iOigpnQ4pAepDlSrkH8lwe74e6jH248ai0dzBcbF6TFksRGTE818YbzTMoyc83KFR4ozVLpKvBRrYBNS5cmd",
+    "channel_nm": "0.5",
+    "sea_connections": [[[98.128129, 5.811729]], [[95.6, 6.03], [94.326449, 6.157121]]]
+  },
+  {
     "name": "Luwuk",
     "country": "Indonesia",
     "locode": "IDLUW",
@@ -297,6 +316,16 @@
     ],
     "source": "PT Pertamina Trans Kontinental, Luwuk port reference point",
     "reference": "https://www.ptkoneport.com/web/detil/90"
+  },
+  {
+    "name": "Makassar",
+    "country": "Indonesia",
+    "locode": "IDMAK",
+    "coordinates": [119.048056, -5.217778],
+    "source": "Kemenhub KM 175/2022, Makassar outer buoy and 23.12 NM channel; estimated Makassar Strait connections",
+    "reference": "https://jdih.dephub.go.id/api/media?data=Cy8jJZbhGC79p3uCXFl32e8bIpgPJ6oyp4jqdzWqfwqg8hkEwiNgcqM8lwdURqcNwS4DxJ4pGedWc4uUg64RKTyj4TsYnSMMnzz8gfS0OaJT0N9YtpDOFjsQxIur957KF5bN2LwRaE3W55V6sKv4Zlo2nZ7mFB0jCZuQaEJ1gBGFOUiz2gTBGjlapoC8qMVcyXKRWb9mTgx8VtCN44KM4uguRZyf#page=7",
+    "channel_nm": "23.12",
+    "sea_connections": [[[116.95, -5.4]], [[118.453638, -3.189385]], [[119.105494, -5.878999]]]
   },
   {
     "name": "Mejillones",
@@ -407,6 +436,16 @@
       4.716667
     ],
     "source": "UN/LOCODE"
+  },
+  {
+    "name": "Palembang",
+    "country": "Indonesia",
+    "locode": "IDPLM",
+    "coordinates": [104.923333, -2.2],
+    "source": "Kemenhub KP 482/2016, Ambang Luar and 56.3 NM Musi channel to Boom Baru",
+    "reference": "https://jdih.dephub.go.id/peraturan/detail?data=EDwG45sD0jWH39DSNEjuMd8lzCyjmvMMX4Tu5yFPtbcX8cJzqIKkVzH4UsgK6tDQZx49dB1jowvBp8QmIn9vZvNe8WA9xfW1yLM4koBHgF8DS67PhDUZbCU4QBLJf4EjShgO1eGkSL7flDqAyW7TiBQP5V",
+    "channel_nm": "56.3",
+    "sea_connections": [[[105.063239, -2.168977]]]
   },
   {
     "name": "Paradip",
@@ -557,6 +596,22 @@
       22.65
     ],
     "source": "UN/LOCODE"
+  },
+  {
+    "name": "Surabaya",
+    "country": "Indonesia",
+    "locode": "IDSUB",
+    "coordinates": [112.733333, -7.2],
+    "source": "NGA Pub. 163 Surabaya (Tanjung Perak); Selat Surabaya connection to Searoute",
+    "reference": "https://msi.nga.mil/api/publications/download?key=16694491%2FSFH00000%2FPub163bk.pdf#page=190",
+    "sea_connections": [[[112.668915, -7.137686]]],
+    "published_distances": {
+      "IDMAK": {
+        "value_nm": "442.42",
+        "provider": "BMKG",
+        "reference": "https://maritim.bmkg.go.id/marine2026-data/rute/pdf/surabaya.pdf#page=4"
+      }
+    }
   },
   {
     "name": "Taichung",
