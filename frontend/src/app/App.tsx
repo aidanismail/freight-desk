@@ -111,7 +111,7 @@ export function App() {
     }
     const previousResult = draft?.resultVisible !== false ? saved : undefined;
     const savedChoice = saved?.result.vessel_selection === "requested" ? saved.result.vessel_class : undefined;
-    reset(data, draft?.edits, draft ? draft.vesselChoice : savedChoice);
+    reset(data, draft?.edits, draft ? draft.vesselChoice : (savedChoice ?? data.vessel_choice));
     navigate(id);
     setResult(previousResult);
     setMarketChanged(Boolean(draft?.marketChanged));
@@ -325,7 +325,8 @@ export function App() {
     const draft = readDraft(entry.id);
     const saved = entry.evaluation.result;
     const savedChoice = saved.vessel_selection === "requested" ? saved.vessel_class : undefined;
-    reset(draft?.case ?? entry.evaluation.case, draft?.edits, draft ? draft.vesselChoice : savedChoice);
+    const data = draft?.case ?? entry.evaluation.case;
+    reset(data, draft?.edits, draft ? draft.vesselChoice : (savedChoice ?? data.vessel_choice));
     navigate(entry.id);
     setError("");
     setMarketChanged(Boolean(draft?.marketChanged));
@@ -367,7 +368,7 @@ export function App() {
     await run("Menyiapkan paket…", async () => {
       const payload = await request<CasePackage>("/cases/export", {
         case: data,
-        edits: changes
+        edits: { ...changes, vessel_choice: vesselChoice ?? null }
       });
       download(
         JSON.stringify(payload, null, 2),
@@ -416,7 +417,7 @@ export function App() {
                     const response = await request<{ case: Case }>(
                       "/cases/import", undefined, file
                     );
-                    reset(response.case);
+                    reset(response.case, {}, response.case.vessel_choice);
                     navigate("fd_" + crypto.randomUUID().replaceAll("-", ""));
                   });
                 event.target.value = "";

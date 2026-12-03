@@ -6,7 +6,7 @@ import { Button } from '../../components/ui/button';
 import { fmt } from '../../lib/number-format';
 import { casePort, portKey, portOptions } from '../voyage/inputs';
 
-type Cell = { origin: Port; destination: Port; rate?: string; delta?: string; error?: string; scenario?: Row };
+type Cell = { origin: Port; destination: Port; rate?: string; delta?: string; indication_delta?: string; error?: string; scenario?: Row };
 
 export function SpreadMatrix({ caseData, catalog, family }: { caseData: Case; catalog: Catalog; family: VesselClass }) {
   const [origins, setOrigins] = useState([portKey(casePort(caseData, 'load'))]);
@@ -44,18 +44,19 @@ export function SpreadMatrix({ caseData, catalog, family }: { caseData: Case; ca
     </div>
     <div className="mb-3 grid grid-cols-1 gap-3.5 min-[681px]:grid-cols-2 [&>*]:min-w-0">
       <Select label="Skenario muatan" options={{ minimum: 'Minimum', nominal: 'Nominal', maximum: 'Maksimum' }} value={basis} change={setBasis} />
-      <Select label="Angka yang ditampilkan" options={{ rate: 'Freight (USD/MT)', delta: 'Selisih dari rute dasar (USD/MT)' }} value={display} change={setDisplay} />
+      <Select label="Angka yang ditampilkan" options={{ rate: 'Indikasi freight (USD/MT)', delta: 'Selisih dari rute dasar (USD/MT)' }} value={display} change={setDisplay} />
     </div>
     {alternatives.length > 0 && <details><summary>Atur pelabuhan tambahan</summary>
       {alternatives.map(port => {
         const [side, name, country] = port;
         const key = JSON.stringify(port);
+        const values = overrides[key] ?? {};
         const update = (name: string, value: unknown) => setOverrides(old => ({ ...old, [key]: { ...old[key], [name]: value } }));
         return <div key={key}><h3>{side === 'load' ? 'Muat' : 'Bongkar'} · {name}, {country}</h3><div className="mb-3 grid grid-cols-1 gap-3.5 min-[681px]:grid-cols-[repeat(auto-fit,minmax(190px,1fr))] [&>*]:min-w-0">
           {([['rate_mt_day', side === 'load' ? 'Kapasitas muat harian (MT/hari)' : 'Kapasitas bongkar harian (MT/hari)'],
             ['port_da_usd', 'Biaya pelabuhan (USD)'], ['draft_limit_m', 'Batas draft (m)'],
             ['time_margin_percent', 'Margin waktu (%)']] as const).map(([name, label]) => <Input key={name} label={label} type="number"
-              value={overrides[key]?.[name] ?? (name === 'draft_limit_m' ? null : caseData.ports[side][name])}
+              value={name in values ? values[name] : name === 'draft_limit_m' ? null : caseData.ports[side][name]}
               change={value => update(name, value || null)} />)}
           <Select label="Laytime terms" options={Object.fromEntries(Object.entries(catalog.terms).map(([key, item]) => [key, item.label ?? key]))}
             value={String(overrides[key]?.terms ?? caseData.ports[side].terms)} change={value => update('terms', value)} />
@@ -67,7 +68,9 @@ export function SpreadMatrix({ caseData, catalog, family }: { caseData: Case; ca
       {origins.map(key => <th key={key}>{(JSON.parse(key) as Port)[0]}</th>)}</tr></thead>
       <tbody>{destinations.map(dest => <tr key={dest}><th>{(JSON.parse(dest) as Port)[0]}</th>{origins.map(origin => {
         const cell = cells.find(c => portKey(c.origin) === origin && portKey(c.destination) === dest);
-        return <td key={origin} title={cell?.error}>{fmt(display === 'rate' ? cell?.rate : cell?.delta)}</td>;
+        const amount = display === 'rate' ? cell?.scenario?.minimum_offer_usd_mt : cell?.indication_delta;
+        const failure = cell?.scenario?.status === 'CAPACITY_FAIL' ? 'Tidak muat' : cell?.error ? 'Periksa input' : null;
+        return <td key={origin} title={cell?.error}>{failure ?? fmt(amount)}</td>;
       })}</tr>)}</tbody></table></div>
       <Button variant="outline" size="sm" onClick={() => download(JSON.stringify(cells, null, 2), 'spread-matrix.json', 'application/json')}>
         <Download aria-hidden /> Download matrix

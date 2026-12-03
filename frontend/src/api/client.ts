@@ -18,6 +18,7 @@ export type Source = {
 export type Case = Fields & {
   case_id: string;
   case_name?: string;
+  vessel_choice?: VesselClass;
   ports: Record<
     "load" | "discharge",
     Fields & { name: string; country: string }
@@ -39,6 +40,7 @@ export type Catalog = {
 };
 export type Row = {
   feasible: boolean;
+  status?: "CAPACITY_FAIL" | "INPUT_ERROR" | "CALCULATED";
   error?: string;
   cargo_mt: string;
   days?: string;

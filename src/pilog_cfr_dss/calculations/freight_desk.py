@@ -166,11 +166,14 @@ def _scenario(case, family, profile, quantity, prices):
     return result
 
 
-def calculate(case, *, vessel_class=None):
+def validate_case_structure(case):
+    """Check compatibility without requiring a draft to be ready for calculation."""
     if (not isinstance(case, dict) or not isinstance(case.get("ports"), dict)
             or set(case["ports"]) != {"load", "discharge"}
             or not all(isinstance(port, dict) for port in case["ports"].values())
             or not isinstance(case.get("profiles"), dict) or not isinstance(case.get("fuel"), dict)
+            or not all(isinstance(profile, dict) for profile in case["profiles"].values())
+            or not all(isinstance(case["fuel"].get(grade), dict) for grade in ("VLSFO", "LSMGO"))
             or not isinstance(case.get("other_costs"), list)):
         raise ValueError("INVALID_CASE_STRUCTURE")
     if case.get("schema") != SCHEMA:
@@ -192,24 +195,30 @@ def calculate(case, *, vessel_class=None):
         raise ValueError("LEGACY_CLASS_HIRE_NOT_SUPPORTED")
     if case.get("commission_fraction") != "0":
         raise ValueError("COMMISSION_MUST_BE_ZERO")
-    if not case["ports"]["load"]["name"] or not case["ports"]["discharge"]["name"]:
-        raise ValueError("PORT_REQUIRED")
-    if (case["ports"]["load"]["name"], case["ports"]["load"]["country"]) == (
-            case["ports"]["discharge"]["name"], case["ports"]["discharge"]["country"]):
+    choice = case.get("vessel_choice")
+    if choice is not None and (not isinstance(choice, str) or choice not in case["profiles"]):
+        raise ValueError("UNSUPPORTED_COMMODITY_OR_CLASS")
+    for port in case["ports"].values():
+        if not all(isinstance(port.get(key), str) and port[key] for key in ("name", "country")):
+            raise ValueError("INVALID_PORT_STRUCTURE")
+        if port.get("terms") not in expected_terms or port.get("time_basis") not in ("factor", "calendar"):
+            raise ValueError("INVALID_PORT_TERMS_OR_RATE")
+        if case["formula_version"] == "FD.1" and "time_margin_percent" in port:
+            raise ValueError("FD1_MARGIN_NOT_SUPPORTED")
+
+
+def calculate(case, *, vessel_class=None):
+    validate_case_structure(case)
+    load, discharge = case["ports"]["load"], case["ports"]["discharge"]
+    if (load["name"], load["country"]) == (discharge["name"], discharge["country"]):
         raise ValueError("SAME_PORT")
     if number(case["distance_nm"], "distance_nm") <= 0:
         raise ValueError("INVALID_DISTANCE")
     timestamp(case["start_at"])
     for port in case["ports"].values():
-        if not isinstance(port.get("name"), str) or not isinstance(port.get("country"), str):
-            raise ValueError("INVALID_PORT_STRUCTURE")
-        if port["terms"] not in expected_terms or number(port["rate_mt_day"], "handling_rate") <= 0:
+        if number(port["rate_mt_day"], "handling_rate") <= 0:
             raise ValueError("INVALID_PORT_TERMS_OR_RATE")
-        if port.get("time_basis") not in ("factor", "calendar"):
-            raise ValueError("INVALID_TIME_BASIS")
-        if case["formula_version"] == "FD.1" and "time_margin_percent" in port:
-            raise ValueError("FD1_MARGIN_NOT_SUPPORTED")
-        if case["formula_version"] in ("FD.2", *CLASS_HIRE_FORMULAS):
+        if case["formula_version"] != "FD.1":
             number(port.get("time_margin_percent"), "time_margin_percent", ZERO)
     if case.get("selling_freight_usd_mt") is not None:
         number(case["selling_freight_usd_mt"], "selling_freight_usd_mt", ZERO)

@@ -1,5 +1,6 @@
 """Exercise the compiled React app and FastAPI together in a local browser."""
 from pathlib import Path
+import json
 import socket
 import subprocess
 import sys
@@ -81,7 +82,14 @@ with patch('pilog_cfr_dss.api.main.refresh_report', return_value=freightx), patc
             ):
                 expect(page.get_by_label(label, exact=True)).to_have_value(value)
             specifications.click()
-            expect(page.get_by_label("Harga VLSFO (USD/MT)", exact=True)).to_have_value("831,5")
+            bunker_price = page.get_by_label("Harga VLSFO (USD/MT)", exact=True)
+            expect(bunker_price).to_have_value("831,5")
+            bunker_price.fill("1.021,7")
+            bunker_price.press("Tab")
+            expect(bunker_price).to_have_value("1.021,7")
+            bunker_price.fill("831.5")
+            bunker_price.press("Tab")
+            expect(bunker_price).to_have_value("831,5")
             expect(page.get_by_label("Harga LSMGO (USD/MT)", exact=True)).to_have_value("1.090,0")
             expect(page.get_by_role("textbox", name="Nama kasus")).to_have_count(0)
             expect(page.get_by_text("Handysize (USD/hari)", exact=True)).to_have_css("font-weight", "700")
@@ -170,6 +178,11 @@ with patch('pilog_cfr_dss.api.main.refresh_report', return_value=freightx), patc
             with page.expect_request("**/api/v1/matrix") as ultramax_matrix:
                 page.get_by_text("Spread Matrix", exact=True).click()
             assert ultramax_matrix.value.post_data_json["family"] == "Ultramax"
+            expect(page.get_by_role("button", name="Download matrix")).to_be_visible()
+            with page.expect_download() as ultramax_package:
+                page.get_by_role("button", name="Download kasus", exact=True).click()
+            ultramax_file = ultramax_package.value.path()
+            assert json.loads(ultramax_file.read_text(encoding="utf-8"))["case"]["vessel_choice"] == "Ultramax"
             page.get_by_text("Spread Matrix", exact=True).click()
             expect(history.get_by_role("listitem")).to_have_count(1)
             page.get_by_role("button", name="Ubah nama kasus").click()
@@ -370,6 +383,11 @@ with patch('pilog_cfr_dss.api.main.refresh_report', return_value=freightx), patc
                 "button", name="Buka kasus Bontang → Hai Phong").click()
             assert legacy_page.url == legacy_url
             expect(legacy_card.get_by_text("Handysize", exact=True)).to_be_visible()
+            with legacy_page.expect_response("**/api/v1/cases/import"):
+                legacy_page.locator('input[type="file"]').set_input_files(str(ultramax_file))
+            expect(legacy_page.get_by_label("Ultramax (USD/hari)", exact=True)).to_have_value("21.000")
+            legacy_calculate.click()
+            expect(legacy_card.get_by_text("Ultramax", exact=True)).to_be_visible()
             assert not errors, errors
             browser.close()
         print("PASS: React + FastAPI case import/export, FreightX, brief, matrix and responsive layout.")

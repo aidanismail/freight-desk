@@ -35,6 +35,25 @@ export const inputPrecision: Record<string, number> = {
   "Jumlah (USD)": 1
 };
 
+const wholeNumber = /^\d+$/;
+const localGroupedInteger = /^\d{1,3}(?:\.\d{3})+$/;
+const englishGroupedInteger = /^\d{1,3}(?:,\d{3})+$/;
+const decimalNumber = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
+
+export function parseNumberInput(text: string, integerOnly: boolean, decimals: number): string {
+  const value = text.trim();
+  if (integerOnly) {
+    return wholeNumber.test(value) || localGroupedInteger.test(value) || englishGroupedInteger.test(value)
+      ? value.replace(/[.,]/g, "")
+      : "";
+  }
+  if (/^[+-]?(?:\d+|\d{1,3}(?:\.\d{3})+),\d+$/.test(value))
+    return value.replace(/\./g, "").replace(",", ".");
+  if ((decimals === 0 || value.split(".").length > 2) && localGroupedInteger.test(value))
+    return value.replace(/\./g, "");
+  return decimalNumber.test(value) ? value : "";
+}
+
 // Decimal values from the API are strings. Intl can format them without converting to a float.
 export function fmt(value: unknown, decimals = 2): string {
   if (typeof value !== "number" && typeof value !== "string") return "—";

@@ -175,7 +175,7 @@ function FreightDetails({ rows, isGas }: { rows: Record<string, Row>; isGas: boo
               <th>Muatan</th>
               <th>MT</th>
               <th>Hari</th>
-              <th>Freight (USD/MT)</th>
+              <th>Indikasi freight (USD/MT)</th>
             </tr>
           </thead>
           <tbody>
@@ -185,7 +185,7 @@ function FreightDetails({ rows, isGas }: { rows: Record<string, Row>; isGas: boo
                 <td>{fmt(row.cargo_mt)}</td>
                 <td>{fmt(row.days)}</td>
                 <td>
-                  {row.feasible ? fmt(row.freight_usd_mt) : "Periksa kapasitas"}
+                  {row.feasible ? fmt(row.minimum_offer_usd_mt) : row.status === "INPUT_ERROR" ? "Periksa input" : "Tidak muat"}
                 </td>
               </tr>
             ))}

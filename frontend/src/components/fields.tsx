@@ -1,6 +1,6 @@
 import { Check, ChevronsUpDown, X } from "lucide-react";
 import { useId, useState } from "react";
-import { fmt, inputPrecision } from "../lib/number-format";
+import { fmt, inputPrecision, parseNumberInput } from "../lib/number-format";
 import { Button } from "./ui/button";
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "./ui/command";
 import { Input as TextInput } from "./ui/input";
@@ -18,12 +18,13 @@ export function Input({ label, value, change, type = "text", optional, disabled,
 }) {
   const id = useId();
   const [editing, setEditing] = useState(false);
-  const [integerDraft, setIntegerDraft] = useState("");
+  const [numericDraft, setNumericDraft] = useState("");
   const groupedInteger = type === "grouped-integer";
   const numeric = type === "number" || groupedInteger;
   const raw = typeof value === "string" || typeof value === "number" ? value : "";
-  const displayed = editing && groupedInteger ? integerDraft
-    : numeric && !editing && raw !== "" ? fmt(raw, inputPrecision[label] ?? 2)
+  const decimals = inputPrecision[label] ?? 2;
+  const displayed = numeric && editing ? numericDraft
+    : numeric && raw !== "" ? fmt(raw, decimals)
     : raw;
   return (
     <div className="grid min-w-0 content-start gap-1.5">
@@ -34,27 +35,24 @@ export function Input({ label, value, change, type = "text", optional, disabled,
         id={id}
         disabled={disabled}
         placeholder={placeholder}
-        type={groupedInteger || (numeric && !editing) ? "text" : type}
+        type={numeric ? "text" : type}
         inputMode={groupedInteger ? "numeric" : numeric ? "decimal" : undefined}
-        step={type === "number" ? "any" : undefined}
         className={numeric ? "tabular-nums" : undefined}
         value={displayed}
         onFocus={numeric ? () => {
           // Keep the visible string on focus so the browser can preserve its selection.
-          if (groupedInteger) setIntegerDraft(String(displayed));
+          setNumericDraft(String(displayed));
           setEditing(true);
         } : undefined}
         onBlur={numeric ? () => setEditing(false) : undefined}
         onChange={(event) => {
           const text = event.target.value;
-          if (!groupedInteger) {
+          if (!numeric) {
             change(text);
             return;
           }
-          setIntegerDraft(text);
-          const integer = text.trim();
-          const valid = /^\d+$|^\d{1,3}(?:\.\d{3})+$|^\d{1,3}(?:,\d{3})+$/.test(integer);
-          change(valid ? integer.replace(/[.,]/g, "") : "");
+          setNumericDraft(text);
+          change(parseNumberInput(text, groupedInteger, decimals));
         }}
       />
     </div>

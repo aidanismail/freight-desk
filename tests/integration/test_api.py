@@ -169,6 +169,29 @@ class FreightApiTests(TestCase):
         self.assertEqual(replay["result"]["input_sha256"], before["result"]["input_sha256"])
         self.assertEqual(replay["result"]["classes"], before["result"]["classes"])
 
+    def test_case_package_retains_ultramax_selection_and_can_save_a_draft(self):
+        case = self.market_case()
+        evaluated = self.client.post("/api/v1/evaluate", json={"case": case, "vessel_class": "Ultramax"})
+        self.assertEqual(evaluated.status_code, 200, evaluated.text)
+        saved = self.client.post("/api/v1/cases/export", json={"case": evaluated.json()["case"]})
+        self.assertEqual(saved.status_code, 200, saved.text)
+        opened = self.client.post("/api/v1/cases/import", content=saved.content).json()["case"]
+        self.assertEqual(opened["vessel_choice"], "Ultramax")
+        replay = self.client.post("/api/v1/evaluate", json={"case": opened})
+        self.assertEqual(replay.json()["result"]["classes"], evaluated.json()["result"]["classes"])
+
+        exported_draft = self.client.post("/api/v1/cases/export", json={"case": opened, "edits": {
+            "distance_nm": None, "fuel.VLSFO.value": None, "vessel_choice": None,
+        }})
+        self.assertEqual(exported_draft.status_code, 200, exported_draft.text)
+        draft = self.client.post("/api/v1/cases/import", content=exported_draft.content)
+        self.assertEqual(draft.status_code, 200, draft.text)
+        incomplete = draft.json()["case"]
+        self.assertNotIn("vessel_choice", incomplete)
+        self.assertIsNone(incomplete["distance_nm"])
+        self.assertIsNone(incomplete["fuel"]["VLSFO"]["value"])
+        self.assertEqual(self.client.post("/api/v1/evaluate", json={"case": incomplete}).status_code, 422)
+
     def test_vessel_catalog_and_preview_match_the_selected_profile(self):
         options = self.client.get("/api/v1/catalog").json()["vessel_options"]
         self.assertEqual(options["urea_granular"], ["Handysize", "Supramax", "Ultramax"])

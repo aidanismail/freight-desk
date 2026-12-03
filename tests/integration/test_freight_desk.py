@@ -234,8 +234,11 @@ class FreightIntegrationTests(unittest.TestCase):
         a=c["ports"]["load"];b=c["ports"]["discharge"]
         cells=matrix(c,[(a["name"],a["country"])],[(b["name"],b["country"])],"Handysize",ROOT)
         self.assertEqual(cells[0]["rate"],calculate(c)["classes"]["Handysize"]["nominal"]["freight_usd_mt"])
-        self.assertEqual(cells[0]["delta"],0)
-        self.assertEqual(c,old)
+        self.assertEqual(cells[0]["delta"], 0)
+        self.assertEqual(cells[0]["indication_delta"], 0)
+        self.assertEqual(cells[0]["scenario"]["minimum_offer_usd_mt"],
+                         calculate(c)["classes"]["Handysize"]["nominal"]["minimum_offer_usd_mt"])
+        self.assertEqual(c, old)
 
     def test_matrix_route_failure_not_zero_and_draft_not_inherited(self):
         c=deepcopy(self.case);c["ports"]["load"]["draft_limit_m"]="12"
@@ -260,3 +263,5 @@ class FreightIntegrationTests(unittest.TestCase):
         self.assertEqual(derived["ports"]["discharge"]["time_margin_percent"],"24.3")
         self.assertIsNone(derived["ports"]["discharge"]["draft_limit_m"])
         self.assertEqual(cells[0]["rate"],calculate(derived)["classes"]["Handysize"]["nominal"]["freight_usd_mt"])
+        base_indication = calculate(c)["classes"]["Handysize"]["nominal"]["minimum_offer_usd_mt"]
+        self.assertEqual(cells[0]["indication_delta"], cells[0]["scenario"]["minimum_offer_usd_mt"] - base_indication)

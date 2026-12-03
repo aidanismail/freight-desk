@@ -116,14 +116,15 @@ def commercial_brief(result, market=None):
             lines.append(f"  Tarif jual di bawah biaya. Naikkan minimal {n(row['commercial']['rate_change_to_break_even'], minimum=True)} USD/MT sampai {n(row['minimum_offer_usd_mt'])} USD/MT, atau ubah biaya/operasi.")
     single = len(result["classes"]) == 1
     lines += ["", "## Durasi dan toleransi", "",
-              "|" + ("" if single else " Kapal |") + " Skenario | Muatan (MT) | Durasi (hari) | Freight (USD/MT) | Hasil |",
+              "|" + ("" if single else " Kapal |") + " Skenario | Muatan (MT) | Durasi (hari) | Indikasi freight (USD/MT) | Hasil |",
               "|" + ("" if single else "---|") + "---|---:|---:|---:|---|"]
     labels = {"minimum": "Minimum", "nominal": "Nominal", "maximum": "Maksimum"}
     for name, scenarios in result["classes"].items():
         for key, row in scenarios.items():
-            status = "Dapat dihitung" if row["feasible"] else clean(row.get("error", "Kapasitas tidak cukup"))
+            status = ("Dapat dihitung" if row["feasible"] else
+                      input_message(row["error"]) if row.get("error") else "Kapasitas tidak cukup")
             prefix = "|" if single else f"| {name} |"
-            lines.append(f"{prefix} {labels[key]} | {n(row['cargo_mt'])} | {n(row.get('days'))} | {n(row.get('freight_usd_mt'))} | {status} |")
+            lines.append(f"{prefix} {labels[key]} | {n(row['cargo_mt'])} | {n(row.get('days'))} | {n(row.get('minimum_offer_usd_mt'))} | {status} |")
     mode_name = {"factor": "estimasi terms", "calendar": "kalender operasi"}
     lines += ["", f"Muat **{terms_code(load['terms'])}** ({mode_name[load['time_basis']]}) · Bongkar **{terms_code(discharge['terms'])}** ({mode_name[discharge['time_basis']]})."]
     lines += ["",

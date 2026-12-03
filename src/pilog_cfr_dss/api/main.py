@@ -101,7 +101,7 @@ class CaseRequest(BaseModel):
 
 
 class EvaluationRequest(CaseRequest):
-    vessel_class: Literal["auto", "Handysize", "Supramax", "Ultramax", "SR", "Handy SR"] = "auto"
+    vessel_class: Literal["auto", "Handysize", "Supramax", "Ultramax", "SR", "Handy SR"] | None = None
     use_current_profiles: bool = False
 
 
@@ -130,6 +130,14 @@ def editable_case(request, root=ROOT):
                 case["case_name"] = name
             else:
                 case.pop("case_name", None)
+            continue
+        elif path == "vessel_choice":
+            if value is None:
+                case.pop("vessel_choice", None)
+            elif isinstance(value, str) and value in case["profiles"]:
+                case["vessel_choice"] = value
+            else:
+                raise ValueError("UNSUPPORTED_COMMODITY_OR_CLASS")
             continue
         elif path not in FIELDS:
             raise ValueError(f"Input tidak dikenal: {path}.")
@@ -166,13 +174,15 @@ def fearnpulse_snapshot(root):
     return snapshot, False
 
 
-def bunker_snapshot(root, market):
+def bunker_snapshot(root, market, *, allow_network=True):
     if market is None:
         return {}
     cache = root / "runtime/shipandbunker" / f"{market_url(market).rsplit('/', 1)[-1]}.json"
     try:
-        snapshot = fetch_prices(market)
+        snapshot = fetch_prices(market) if allow_network else None
     except (OSError, ValueError):
+        snapshot = None
+    if snapshot is None:
         cached = read_prices(cache, market)
         if cached:
             return {**cached, "market": market, "snapshot_status": "cached"}
@@ -306,6 +316,7 @@ def create_app(root=ROOT):
                 case["sources"].pop(f"ports.{side}.draft_limit_m", None)
                 changed = True
         if changed:
+            case.pop("vessel_choice", None)
             update_route(case, root)
             snapshot = latest_report(root)
             saved = case.get("hire_snapshot")
@@ -321,12 +332,13 @@ def create_app(root=ROOT):
         case = editable_case(payload, root)
         if any(not case["fuel"][grade].get("value") for grade in GRADES):
             raise ValueError("Isi harga VLSFO dan LSMGO sebelum menghitung freight.")
+        family = payload.vessel_class or case.get("vessel_choice") or "auto"
         fork = (case["formula_version"] != FORMULA and case["commodity"] in COMMODITIES
-                and case["commodity"] != AMMONIA and payload.vessel_class in DRY_VESSELS
-                and (payload.use_current_profiles or payload.vessel_class == "Ultramax"))
+                and case["commodity"] != AMMONIA and family in DRY_VESSELS
+                and (payload.use_current_profiles or family == "Ultramax"))
         if fork:
             case = normalize_inputs(fork_with_current_dry_profiles(case, root))
-        result = evaluate(case, vessel_class=payload.vessel_class)
+        result = evaluate(case, vessel_class=family)
         market = market_context(result["case"])
         return {"case": serializable(result["case"]), "result": serializable(result),
                 "brief": commercial_brief(result, market), "market": serializable(market), "package_format": SCHEMA,
@@ -343,7 +355,7 @@ def create_app(root=ROOT):
             return None
         if cargo_mt <= 0 or stowage_factor <= 0:
             return None
-        return serializable(screen_nominal_vessel(case, cargo_mt, payload.vessel_class))
+        return serializable(screen_nominal_vessel(case, cargo_mt, payload.vessel_class or "auto"))
 
     @app.post("/api/v1/matrix")
     def spread(payload: MatrixRequest):
@@ -369,7 +381,12 @@ def create_app(root=ROOT):
 
         cells = matrix(case, payload.origins, payload.destinations, payload.family, root, payload.quantity_basis, overrides,
                        refresh_bunker=refresh_bunker)
-        return serializable([{key: value for key, value in cell.items() if key != "result"} for cell in cells])
+        for cell in cells:
+            cell.pop("result", None)
+            reason = cell.get("error") or cell.get("scenario", {}).get("error")
+            if reason:
+                cell["error"] = input_message(reason)
+        return serializable(cells)
 
     @app.post("/api/v1/cases/import")
     async def open_case(request: Request):

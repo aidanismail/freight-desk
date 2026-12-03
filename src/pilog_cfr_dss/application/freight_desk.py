@@ -8,7 +8,7 @@ from uuid import uuid4
 from pilog_cfr_dss.models.freight_desk import (
     AMMONIA, CLASS_HIRE_FORMULAS, COMMODITIES, DRY_VESSELS, FORMULA, SCHEMA, TERMS, TERMS_VERSION,
 )
-from pilog_cfr_dss.calculations.freight_desk import calculate, freight_delta
+from pilog_cfr_dss.calculations.freight_desk import calculate, freight_delta, validate_case_structure
 from pilog_cfr_dss.sources.baltic_profiles import read_snapshot
 from pilog_cfr_dss.sources.route_distance import distance
 from pilog_cfr_dss.sources.fertilizer_reports import read_assessments
@@ -178,6 +178,8 @@ def set_commodity(case, commodity, root):
         raise ValueError("UNSUPPORTED_COMMODITY_OR_CLASS")
     previous = case["commodity"]
     case["commodity"] = commodity
+    if previous != commodity:
+        case.pop("vessel_choice", None)
     if (previous == AMMONIA) == (commodity == AMMONIA):
         return
     gas = commodity == AMMONIA
@@ -234,9 +236,10 @@ def default_case(root: Path, market: dict, bunker_market=None):
         "report_snapshot": read_assessments(root, scope="dry"),
         "workbook_source": voyage, "profile_source": baltic,
         "fuel": {}}
-    sync_fearnpulse(case, market, include_legacy_bunkers=bunker_market is None)
-    if bunker_market is not None:
-        sync_bunker(case, bunker_market)
+    legacy_bunkers = bunker_market is None and bool(market.get("bunkers"))
+    sync_fearnpulse(case, market, include_legacy_bunkers=legacy_bunkers)
+    if not legacy_bunkers:
+        sync_bunker(case, bunker_market or {})
     for key, value in case.items():
         if isinstance(value, (str, type(None))) and key not in ("schema", "case_id"):
             provenance[key] = {"original": value, "source": "Approved case default", "status": "default_assumption"}
@@ -315,6 +318,10 @@ def override(case, path, value, *, force=False):
 def evaluate(case, *, vessel_class=None):
     frozen = deepcopy(case)
     result = calculate(frozen, vessel_class=vessel_class)
+    if vessel_class == "auto":
+        frozen.pop("vessel_choice", None)
+    elif vessel_class is not None:
+        frozen["vessel_choice"] = vessel_class
     result["recommendation"] = recommend(result)
     result.update(case_id=frozen["case_id"], input_sha256=digest(frozen),
                   calculated_at=datetime.now(timezone.utc).isoformat(), case=frozen)
@@ -370,7 +377,7 @@ def import_case(raw):
     for field, keys in required.items():
         if not all(key in case[field] for key in keys):
             raise ValueError("INCOMPLETE_CASE_METADATA:" + field)
-    calculate(case, vessel_class="auto")
+    validate_case_structure(case)
     migrate_hire_provenance(case)
     if case.get("formula_version") == "FD.1":
         case = deepcopy(case)
@@ -382,7 +389,7 @@ def import_case(raw):
                 "source": "Paket FD.1: margin waktu tidak diterapkan"}
         case["sources"]["formula_version"] = {"original": "FD.1", "status": "migrated",
             "source": "Paket diverifikasi sebelum migrasi; margin 0% mempertahankan hasil"}
-        calculate(case, vessel_class="auto")
+        validate_case_structure(case)
     return case
 
 
@@ -406,6 +413,7 @@ def matrix(base, origins, destinations, family, root, quantity_basis="nominal", 
         raise ValueError("MATRIX_MAX_25_CELLS")
     reference = calculate(base, vessel_class=family)["classes"][family][quantity_basis]
     base_rate = reference.get("freight_usd_mt")
+    base_indication = reference.get("minimum_offer_usd_mt")
     cells = []
     for destination in destinations:
         for origin in origins:
@@ -414,6 +422,7 @@ def matrix(base, origins, destinations, family, root, quantity_basis="nominal", 
             for side, chosen in (("load", origin), ("discharge", destination)):
                 if (derived["ports"][side]["name"], derived["ports"][side]["country"]) != tuple(chosen):
                     derived["ports"][side].update(name=chosen[0], country=chosen[1], draft_limit_m=None)
+                    derived["sources"].pop(f"ports.{side}.draft_limit_m", None)
                     inherited.append(side)
                     supplied = (port_overrides or {}).get((side, *chosen), {})
                     for field, value in supplied.items():
@@ -434,8 +443,11 @@ def matrix(base, origins, destinations, family, root, quantity_basis="nominal", 
                 scenario = result["classes"][family][quantity_basis]
                 rate = scenario.get("freight_usd_mt")
                 delta = freight_delta(rate, base_rate) if rate is not None and base_rate is not None else None
+                indication = scenario.get("minimum_offer_usd_mt")
+                indication_delta = (freight_delta(indication, base_indication)
+                                    if indication is not None and base_indication is not None else None)
                 cells.append({"origin": origin, "destination": destination, "rate": rate, "delta": delta,
-                              "scenario": scenario, "result": result, "inherited_ports": inherited})
+                              "indication_delta": indication_delta, "scenario": scenario, "result": result, "inherited_ports": inherited})
             except (ValueError, KeyError) as error:
                 cells.append({"origin": origin, "destination": destination, "rate": None, "delta": None,
                               "error": str(error), "inherited_ports": inherited})
