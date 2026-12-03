@@ -33,7 +33,7 @@ export function Calendar({ value, defaults, change }: {
 
   return (
     <div className="col-span-full">
-      <div className="grid gap-3.5 min-[420px]:grid-cols-2">
+      <div className="form-grid grid gap-3.5 min-[420px]:grid-cols-2">
         <Input label="Zona waktu (IANA)" value={value.timezone} change={(timezone) => change({ ...value, timezone })} />
         <Input label="Tanggal pelabuhan tutup (YYYY-MM-DD)" value={(value.holidays as string[] ?? []).join(",")}
           change={(text) => change({ ...value, holidays: text.split(",") })} />

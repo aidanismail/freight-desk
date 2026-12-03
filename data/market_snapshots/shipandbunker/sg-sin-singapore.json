@@ -1,0 +1,8 @@
+{
+  "provider": "Ship & Bunker",
+  "market": "Singapore",
+  "url": "https://shipandbunker.com/prices/apac/sea/sg-sin-singapore",
+  "fetched_at": "2026-12-03T06:57:12.051335+00:00",
+  "observed_on": "2026-12-01",
+  "prices": {"VLSFO": "830.50", "LSMGO": "1073.50"}
+}

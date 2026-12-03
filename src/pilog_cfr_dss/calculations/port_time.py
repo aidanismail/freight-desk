@@ -51,7 +51,11 @@ def port_duration(quantity, port, start):
         return days, advance(start, days)
     if mode != "calendar":
         raise ValueError("UNKNOWN_TIME_BASIS")
-    calendar = port.get("calendar", {})
+    return calendar_duration(work_days, start, port.get("calendar", {}), default_term=term)
+
+
+def calendar_duration(work_days, start, calendar, *, default_term=None, segments=None):
+    """Elapsed time for explicit working windows, or a legacy dry term."""
     if not isinstance(calendar, dict):
         raise ValueError("INVALID_CALENDAR")
     try:
@@ -63,6 +67,8 @@ def port_duration(quantity, port, start):
     cursor = start.astimezone(timezone.utc)
     local_date = cursor.astimezone(zone).date()
     custom = calendar.get("windows")
+    if custom is None and default_term is None:
+        raise ValueError("INVALID_CALENDAR_WINDOWS")
     if custom is not None and not isinstance(custom, dict):
         raise ValueError("INVALID_CALENDAR_WINDOWS")
     # Finite horizon prevents a malformed/no-work calendar looping forever.
@@ -70,7 +76,7 @@ def port_duration(quantity, port, start):
         day = local_date + timedelta(days=offset)
         if day in holidays:
             continue
-        windows = custom.get(str(day.weekday()), []) if custom is not None else working_windows(term, day.weekday())
+        windows = custom.get(str(day.weekday()), []) if custom is not None else working_windows(default_term, day.weekday())
         previous = 0
         for a, b in windows:
             if isinstance(a, bool) or isinstance(b, bool) or not (0 <= a < b <= 1440) or a < previous:
@@ -83,9 +89,15 @@ def port_duration(quantity, port, start):
             if right <= left:
                 continue
             available = seconds(right - left)
+            if segments is not None and left > cursor:
+                segments.append(("idle", cursor, left))
             if remaining <= available:
                 end = advance(left, remaining / DAY)
+                if segments is not None:
+                    segments.append(("work", left, end))
                 return seconds(end - start.astimezone(timezone.utc)) / DAY, end
+            if segments is not None:
+                segments.append(("work", left, right))
             remaining -= available
             cursor = right
     raise ValueError("CALENDAR_HORIZON_EXCEEDED")

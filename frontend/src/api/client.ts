@@ -1,15 +1,19 @@
 export type Port = [string, string];
-export type VesselClass = "Handysize" | "Supramax";
+export type VesselClass = "Handysize" | "Supramax" | "Ultramax" | "SR" | "Handy SR";
 export type VesselScreen = {
   vessel_class: VesselClass;
-  status: "FITS" | "CAPACITY_FAIL" | "INPUT_ERROR";
+  status: "FITS" | "CAPACITY_FAIL" | "INPUT_ERROR" | "CALCULATED" | "PROVISIONAL" | "COMPATIBILITY_FAIL";
   limit_mt?: string;
+  selection_basis?: "full_tolerance" | "nominal_only" | "no_fit";
+  candidates?: Record<string, { status: VesselScreen["status"]; limit_mt?: string | null }>;
 };
 export type Fields = Record<string, unknown>;
 export type Source = {
   status: string;
   source?: string;
   benchmark_code?: string;
+  source_url?: string;
+  provider?: string;
   scope?: string;
   observed_on?: string;
   description?: string;
@@ -17,6 +21,7 @@ export type Source = {
 export type Case = Fields & {
   case_id: string;
   case_name?: string;
+  vessel_choice?: VesselClass;
   ports: Record<
     "load" | "discharge",
     Fields & { name: string; country: string }
@@ -24,24 +29,34 @@ export type Case = Fields & {
   profiles: Record<string, Fields>;
   sources: Record<string, Source>;
   fuel: Record<string, Fields>;
-  market_snapshot?: { fetched_at?: string | null };
+  market_snapshot?: {
+    fetched_at?: string | null;
+    gas_rates?: Record<string, { value: string; source_observed_on: string }>;
+  };
 };
 export type Catalog = {
   ports: Port[];
   commodities: Record<string, string>;
+  vessel_options: Record<string, VesselClass[]>;
   terms: Record<string, { label?: string }>;
   work_windows: Record<string, Record<string, number[][]>>;
 };
 export type Row = {
   feasible: boolean;
+  status?: Exclude<VesselScreen["status"], "FITS">;
   error?: string;
   cargo_mt: string;
   days?: string;
   total_usd?: string;
   freight_usd_mt?: string;
+  payable_mt?: string;
+  voyage_scope?: string;
+  legs?: Record<string, { days: string; distance_nm: string; distance_basis?: string }>;
   minimum_offer_usd_mt?: string;
   hire_usd?: string;
   bunker_usd?: string;
+  vlsfo_mt?: string;
+  lsmgo_mt?: string;
   port_da_usd?: string;
   commercial?: {
     surplus_usd: string;
@@ -50,13 +65,20 @@ export type Row = {
   };
   ledger?: Fields[];
   capacity?: {
-    limit_mt: string;
+    limit_mt: string | null;
     excess_mt?: string;
     hold_utilisation_percent?: string;
     cargo_headroom_mt?: string;
+    volume_required_m3?: string;
+    tank_gross_m3?: string;
+    usable_volume_m3?: string;
+    gross_tank_utilisation_pct?: string | null;
+    usable_limit_utilisation_pct?: string | null;
   };
 };
 export type Assessment = {
+  product?: string;
+  product_label?: string;
   publisher: string;
   label: string;
   basis: string;
@@ -69,11 +91,14 @@ export type Assessment = {
 export type MarketContext = { prices: Assessment[]; voyages: Assessment[]; route_filtered?: boolean };
 export type Evaluation = {
   case: Case;
+  forked?: boolean;
   package_format: string;
   brief: string;
   market: MarketContext;
   result: {
     vessel_class?: VesselClass;
+    vessel_selection?: "auto" | "requested";
+    eligible_vessels?: VesselClass[];
     input_sha256: string;
     recommendation: { action: string };
     classes: Record<string, Record<string, Row>>;

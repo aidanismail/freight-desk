@@ -1,218 +1,671 @@
 [
-  [
-    "Antwerp",
-    "Belgium"
-  ],
-  [
-    "Aqaba",
-    "Jordan"
-  ],
-  [
-    "Arzew",
-    "Algeria"
-  ],
-  [
-    "Bangkok",
-    "Thailand"
-  ],
-  [
-    "Barranquilla",
-    "Colombia"
-  ],
-  [
-    "Batumi",
-    "Georgia"
-  ],
-  [
-    "Bontang",
-    "Indonesia"
-  ],
-  [
-    "Brunsbuettel",
-    "Germany"
-  ],
-  [
-    "Chittagong",
-    "Bangladesh"
-  ],
-  [
-    "Constanta",
-    "Romania"
-  ],
-  [
-    "Damietta",
-    "Egypt"
-  ],
-  [
-    "Davao",
-    "Philippines"
-  ],
-  [
-    "Gdansk",
-    "Poland"
-  ],
-  [
-    "Geelong",
-    "Australia"
-  ],
-  [
-    "Hai Phong",
-    "Vietnam"
-  ],
-  [
-    "Haldia",
-    "India"
-  ],
-  [
-    "Jorf Lasfar",
-    "Morocco"
-  ],
-  [
-    "Jose",
-    "Venezuela"
-  ],
-  [
-    "Jubail",
-    "Saudi Arabia"
-  ],
-  [
-    "Kerteh",
-    "Malaysia"
-  ],
-  [
-    "Klaipeda",
-    "Lithuania"
-  ],
-  [
-    "Lazaro Cardenas",
-    "Mexico"
-  ],
-  [
-    "Lisbon",
-    "Portugal"
-  ],
-  [
-    "Mejillones",
-    "Chile"
-  ],
-  [
-    "Mersa Al Brega",
-    "Libya"
-  ],
-  [
-    "Mesaieed",
-    "Qatar"
-  ],
-  [
-    "Montevideo",
-    "Uruguay"
-  ],
-  [
-    "Muara",
-    "Brunei"
-  ],
-  [
-    "Mundra",
-    "India"
-  ],
-  [
-    "New Orleans",
-    "United States"
-  ],
-  [
-    "Niihama",
-    "Japan"
-  ],
-  [
-    "Ningbo",
-    "China"
-  ],
-  [
-    "Novorossiysk",
-    "Russia"
-  ],
-  [
-    "Onne",
-    "Nigeria"
-  ],
-  [
-    "Point Lisas",
-    "Trinidad and Tobago"
-  ],
-  [
-    "Porsgrunn",
-    "Norway"
-  ],
-  [
-    "Qingdao",
-    "China"
-  ],
-  [
-    "Ravenna",
-    "Italy"
-  ],
-  [
-    "Richards Bay",
-    "South Africa"
-  ],
-  [
-    "Rotterdam",
-    "Netherlands"
-  ],
-  [
-    "Rouen",
-    "France"
-  ],
-  [
-    "San Lorenzo",
-    "Argentina"
-  ],
-  [
-    "Santos",
-    "Brazil"
-  ],
-  [
-    "Singapore",
-    "Singapore"
-  ],
-  [
-    "Sur",
-    "Oman"
-  ],
-  [
-    "Taichung",
-    "Taiwan"
-  ],
-  [
-    "Teesport",
-    "United Kingdom"
-  ],
-  [
-    "Trabzon",
-    "Turkey"
-  ],
-  [
-    "Tuticorin",
-    "India"
-  ],
-  [
-    "Ulsan",
-    "South Korea"
-  ],
-  [
-    "Uusikaupunki",
-    "Finland"
-  ],
-  [
-    "Varna",
-    "Bulgaria"
-  ],
-  [
-    "Yuzhnyy",
-    "Ukraine"
-  ],
-  [
-    "Zhanjiang",
-    "China"
-  ]
+  {
+    "name": "Antwerp",
+    "country": "Belgium",
+    "locode": "BEANR",
+    "coordinates": [
+      4.416667,
+      51.216667
+    ],
+    "source": "UN/LOCODE"
+  },
+  {
+    "name": "Aqaba",
+    "country": "Jordan",
+    "locode": "JOAQB",
+    "coordinates": [
+      35.0,
+      29.516667
+    ],
+    "source": "UN/LOCODE"
+  },
+  {
+    "name": "Arzew",
+    "country": "Algeria",
+    "locode": "DZAZW",
+    "coordinates": [
+      -0.316667,
+      35.866667
+    ],
+    "source": "UN/LOCODE"
+  },
+  {
+    "name": "Bangkok",
+    "country": "Thailand",
+    "locode": "THBKK",
+    "coordinates": [
+      100.516667,
+      13.75
+    ],
+    "source": "UN/LOCODE"
+  },
+  {
+    "name": "Barranquilla",
+    "country": "Colombia",
+    "locode": "COBAQ",
+    "coordinates": [
+      -74.764709,
+      10.975018
+    ],
+    "source": "Searoute 1.6.0 port catalog"
+  },
+  {
+    "name": "Batumi",
+    "country": "Georgia",
+    "locode": "GEBUS",
+    "coordinates": [
+      41.6608,
+      41.645897
+    ],
+    "source": "Searoute 1.6.0 port catalog"
+  },
+  {
+    "name": "Bontang",
+    "country": "Indonesia",
+    "locode": "IDBXT",
+    "coordinates": [
+      117.517475,
+      0.119226
+    ],
+    "source": "Searoute 1.6.0 port catalog"
+  },
+  {
+    "name": "Brunsbuettel",
+    "country": "Germany",
+    "locode": "DEBRB",
+    "coordinates": [
+      9.133333,
+      53.892235
+    ],
+    "source": "Searoute 1.6.0 + approved name alias"
+  },
+  {
+    "name": "Caojing",
+    "country": "China",
+    "locode": "CNCJG",
+    "coordinates": [
+      121.4,
+      30.783333
+    ],
+    "source": "UN/LOCODE",
+    "reference": "https://service.unece.org/trade/locode/cn.htm"
+  },
+  {
+    "name": "Chittagong",
+    "country": "Bangladesh",
+    "locode": "BDCGP",
+    "coordinates": [
+      91.83845,
+      22.331041
+    ],
+    "source": "Searoute 1.6.0 port catalog"
+  },
+  {
+    "name": "Constanta",
+    "country": "Romania",
+    "locode": "ROCND",
+    "coordinates": [
+      28.65,
+      44.183333
+    ],
+    "source": "UN/LOCODE"
+  },
+  {
+    "name": "Damietta",
+    "country": "Egypt",
+    "locode": "EGDAM",
+    "coordinates": [
+      31.783449,
+      31.471497
+    ],
+    "source": "Searoute 1.6.0 port catalog"
+  },
+  {
+    "name": "Davao",
+    "country": "Philippines",
+    "locode": "PHDVO",
+    "coordinates": [
+      125.633333,
+      7.066667
+    ],
+    "source": "Searoute 1.6.0 Davao, Mindanao; user selected second candidate",
+    "confirmed_date": "2026-11-03"
+  },
+  {
+    "name": "Donaldsonville",
+    "country": "United States",
+    "locode": "USDNA",
+    "coordinates": [
+      -90.95944,
+      30.103056
+    ],
+    "source": "USACE CF Industries ship wharf",
+    "reference": "https://usace.contentdm.oclc.org/digital/api/collection/p16021coll2/id/3214/download#page=5"
+  },
+  {
+    "name": "Gdansk",
+    "country": "Poland",
+    "locode": "PLGDN",
+    "coordinates": [
+      18.667541,
+      54.399195
+    ],
+    "source": "Searoute 1.6.0 port catalog"
+  },
+  {
+    "name": "Geelong",
+    "country": "Australia",
+    "locode": "AUGEX",
+    "coordinates": [
+      144.366667,
+      -38.15
+    ],
+    "source": "Searoute 1.6.0 port catalog"
+  },
+  {
+    "name": "Hai Phong",
+    "country": "Vietnam",
+    "locode": "VNHPH",
+    "coordinates": [
+      106.683333,
+      20.85
+    ],
+    "source": "UN/LOCODE"
+  },
+  {
+    "name": "Haldia",
+    "country": "India",
+    "locode": "INHAL",
+    "coordinates": [
+      88.072346,
+      22.020371
+    ],
+    "source": "Searoute 1.6.0 port catalog"
+  },
+  {
+    "name": "Houston",
+    "country": "United States",
+    "locode": "USHOU",
+    "coordinates": [
+      -95.287156,
+      29.745752
+    ],
+    "source": "Searoute 1.6.0 port catalog"
+  },
+  {
+    "name": "Jorf Lasfar",
+    "country": "Morocco",
+    "locode": "MAJFL",
+    "coordinates": [
+      -8.611361,
+      33.089056
+    ],
+    "source": "Searoute 1.6.0 port catalog"
+  },
+  {
+    "name": "Jose",
+    "country": "Venezuela",
+    "locode": "VEJOT",
+    "coordinates": [
+      -64.85,
+      10.1
+    ],
+    "source": "UN/LOCODE Jose Terminal; user confirmed",
+    "reference": "https://unlocode.unece.org/directory/locodes/?country=VE",
+    "confirmed_date": "2026-11-03"
+  },
+  {
+    "name": "Jubail",
+    "country": "Saudi Arabia",
+    "locode": "SAJUB",
+    "coordinates": [
+      49.666667,
+      27.016667
+    ],
+    "source": "UN/LOCODE"
+  },
+  {
+    "name": "Kakinada",
+    "country": "India",
+    "locode": "INKAK",
+    "coordinates": [
+      82.263543,
+      16.939902
+    ],
+    "source": "Searoute 1.6.0 port catalog"
+  },
+  {
+    "name": "Kandla",
+    "country": "India",
+    "locode": "INIXY",
+    "coordinates": [
+      70.221783,
+      23.007584
+    ],
+    "source": "Searoute 1.6.0 port catalog",
+    "aliases": [
+      "Deendayal Port"
+    ]
+  },
+  {
+    "name": "Kerteh",
+    "country": "Malaysia",
+    "locode": "MYKER",
+    "coordinates": [
+      103.27,
+      4.31
+    ],
+    "source": "Searoute 1.6.0 port catalog"
+  },
+  {
+    "name": "Klaipeda",
+    "country": "Lithuania",
+    "locode": "LTKLJ",
+    "coordinates": [
+      21.126023,
+      55.703557
+    ],
+    "source": "Searoute 1.6.0 port catalog"
+  },
+  {
+    "name": "Lazaro Cardenas",
+    "country": "Mexico",
+    "locode": "MXLZC",
+    "coordinates": [
+      -102.183333,
+      17.95
+    ],
+    "source": "UN/LOCODE"
+  },
+  {
+    "name": "Lisbon",
+    "country": "Portugal",
+    "locode": "PTLIS",
+    "coordinates": [
+      -9.133333,
+      38.716667
+    ],
+    "source": "UN/LOCODE"
+  },
+  {
+    "name": "Luwuk",
+    "country": "Indonesia",
+    "locode": "IDLUW",
+    "coordinates": [
+      122.816139,
+      -0.940694
+    ],
+    "source": "PT Pertamina Trans Kontinental, Luwuk port reference point",
+    "reference": "https://www.ptkoneport.com/web/detil/90"
+  },
+  {
+    "name": "Mejillones",
+    "country": "Chile",
+    "locode": "CLMJS",
+    "coordinates": [
+      -70.45,
+      -23.1
+    ],
+    "source": "UN/LOCODE"
+  },
+  {
+    "name": "Mersa Al Brega",
+    "country": "Libya",
+    "locode": "LYLMQ",
+    "coordinates": [
+      19.575593,
+      30.410449
+    ],
+    "source": "Searoute 1.6.0 + approved name alias"
+  },
+  {
+    "name": "Mesaieed",
+    "country": "Qatar",
+    "locode": "QAMES",
+    "coordinates": [
+      51.61882,
+      25.083064
+    ],
+    "source": "Searoute 1.6.0 port catalog"
+  },
+  {
+    "name": "Montevideo",
+    "country": "Uruguay",
+    "locode": "UYMVD",
+    "coordinates": [
+      -56.196068,
+      -34.906758
+    ],
+    "source": "Searoute 1.6.0 port catalog"
+  },
+  {
+    "name": "Muara",
+    "country": "Brunei",
+    "locode": "BNMUA",
+    "coordinates": [
+      115.065642,
+      5.022823
+    ],
+    "source": "Searoute 1.6.0 port catalog"
+  },
+  {
+    "name": "Mundra",
+    "country": "India",
+    "locode": "INMUN",
+    "coordinates": [
+      69.746702,
+      22.795048
+    ],
+    "source": "Searoute 1.6.0 port catalog"
+  },
+  {
+    "name": "New Orleans",
+    "country": "United States",
+    "locode": "USMSY",
+    "coordinates": [
+      -90.063059,
+      29.95
+    ],
+    "source": "Searoute 1.6.0 port catalog"
+  },
+  {
+    "name": "Niihama",
+    "country": "Japan",
+    "locode": "JPIHA",
+    "coordinates": [
+      133.266667,
+      33.966667
+    ],
+    "source": "Searoute 1.6.0 port catalog"
+  },
+  {
+    "name": "Ningbo",
+    "country": "China",
+    "locode": "CNNGB",
+    "coordinates": [
+      121.559404,
+      29.871877
+    ],
+    "source": "Searoute 1.6.0 port catalog"
+  },
+  {
+    "name": "Novorossiysk",
+    "country": "Russia",
+    "locode": "RUNVS",
+    "coordinates": [
+      37.766667,
+      44.716667
+    ],
+    "source": "UN/LOCODE"
+  },
+  {
+    "name": "Onne",
+    "country": "Nigeria",
+    "locode": "NGONN",
+    "coordinates": [
+      7.15,
+      4.716667
+    ],
+    "source": "UN/LOCODE"
+  },
+  {
+    "name": "Paradip",
+    "country": "India",
+    "locode": "INPRT",
+    "coordinates": [
+      86.666667,
+      20.25
+    ],
+    "source": "Searoute 1.6.0 port catalog",
+    "aliases": [
+      "Paradip Garh",
+      "Paradeep"
+    ]
+  },
+  {
+    "name": "Point Comfort",
+    "country": "United States",
+    "locode": "USPCR",
+    "coordinates": [
+      -96.55139,
+      28.64361
+    ],
+    "source": "USACE Point Comfort Turning Basin",
+    "reference": "https://usace.contentdm.oclc.org/digital/api/collection/p16021coll2/id/3219/download#page=90"
+  },
+  {
+    "name": "Point Lisas",
+    "country": "Trinidad and Tobago",
+    "locode": "TTPTS",
+    "coordinates": [
+      -61.486702,
+      10.405565
+    ],
+    "source": "Searoute 1.6.0 port catalog"
+  },
+  {
+    "name": "Porsgrunn",
+    "country": "Norway",
+    "locode": "NOPOR",
+    "coordinates": [
+      9.633333,
+      59.133333
+    ],
+    "source": "UN/LOCODE"
+  },
+  {
+    "name": "Qingdao",
+    "country": "China",
+    "locode": "CNTAO",
+    "coordinates": [
+      120.385335,
+      36.064987
+    ],
+    "source": "Searoute 1.6.0 port catalog"
+  },
+  {
+    "name": "Ras Al Khair",
+    "country": "Saudi Arabia",
+    "locode": "SARAZ",
+    "coordinates": [
+      49.2,
+      27.55
+    ],
+    "source": "UN/LOCODE",
+    "reference": "https://service.unece.org/trade/locode/sa.htm",
+    "aliases": [
+      "Ras Al-khair",
+      "Ras Al Zour"
+    ]
+  },
+  {
+    "name": "Ravenna",
+    "country": "Italy",
+    "locode": "ITRAN",
+    "coordinates": [
+      12.222977,
+      44.424175
+    ],
+    "source": "Searoute 1.6.0 port catalog"
+  },
+  {
+    "name": "Richards Bay",
+    "country": "South Africa",
+    "locode": "ZARCB",
+    "coordinates": [
+      32.083521,
+      -28.771114
+    ],
+    "source": "Searoute 1.6.0 port catalog"
+  },
+  {
+    "name": "Rotterdam",
+    "country": "Netherlands",
+    "locode": "NLRTM",
+    "coordinates": [
+      4.5,
+      51.916667
+    ],
+    "source": "UN/LOCODE"
+  },
+  {
+    "name": "Rouen",
+    "country": "France",
+    "locode": "FRURO",
+    "coordinates": [
+      1.1,
+      49.45
+    ],
+    "source": "UN/LOCODE"
+  },
+  {
+    "name": "San Lorenzo",
+    "country": "Argentina",
+    "locode": "ARSLO",
+    "coordinates": [
+      -60.732422,
+      -32.718615
+    ],
+    "source": "Searoute 1.6.0 port catalog"
+  },
+  {
+    "name": "Santos",
+    "country": "Brazil",
+    "locode": "BRSSZ",
+    "coordinates": [
+      -46.316667,
+      -23.933333
+    ],
+    "source": "UN/LOCODE"
+  },
+  {
+    "name": "Singapore",
+    "country": "Singapore",
+    "locode": "SGSIN",
+    "coordinates": [
+      103.85,
+      1.283333
+    ],
+    "source": "UN/LOCODE"
+  },
+  {
+    "name": "Sur",
+    "country": "Oman",
+    "locode": "OMOFC",
+    "coordinates": [
+      59.433333,
+      22.65
+    ],
+    "source": "UN/LOCODE"
+  },
+  {
+    "name": "Taichung",
+    "country": "Taiwan",
+    "locode": "TWTXG",
+    "coordinates": [
+      120.535126,
+      24.275237
+    ],
+    "source": "Searoute 1.6.0 port catalog"
+  },
+  {
+    "name": "Tampa",
+    "country": "United States",
+    "locode": "USTPA",
+    "coordinates": [
+      -82.466667,
+      27.95
+    ],
+    "source": "Searoute 1.6.0 port catalog"
+  },
+  {
+    "name": "Teesport",
+    "country": "United Kingdom",
+    "locode": "GBTEE",
+    "coordinates": [
+      -1.15,
+      54.583333
+    ],
+    "source": "UN/LOCODE"
+  },
+  {
+    "name": "Texas City",
+    "country": "United States",
+    "locode": "USTXT",
+    "coordinates": [
+      -94.895691,
+      29.382224
+    ],
+    "source": "Searoute 1.6.0 port catalog"
+  },
+  {
+    "name": "Trabzon",
+    "country": "Turkey",
+    "locode": "TRTZX",
+    "coordinates": [
+      39.733333,
+      41.0
+    ],
+    "source": "UN/LOCODE"
+  },
+  {
+    "name": "Tuticorin",
+    "country": "India",
+    "locode": "INTUT",
+    "coordinates": [
+      78.167854,
+      8.769463
+    ],
+    "source": "Searoute 1.6.0 port catalog"
+  },
+  {
+    "name": "Ulsan",
+    "country": "South Korea",
+    "locode": "KRUSN",
+    "coordinates": [
+      129.316667,
+      35.533333
+    ],
+    "source": "UN/LOCODE"
+  },
+  {
+    "name": "Uusikaupunki",
+    "country": "Finland",
+    "locode": "FIUKI",
+    "coordinates": [
+      21.397939,
+      60.795309
+    ],
+    "source": "Searoute 1.6.0 port catalog"
+  },
+  {
+    "name": "Varna",
+    "country": "Bulgaria",
+    "locode": "BGVAR",
+    "coordinates": [
+      27.92166,
+      43.206506
+    ],
+    "source": "Searoute 1.6.0 port catalog"
+  },
+  {
+    "name": "Yuzhnyy",
+    "country": "Ukraine",
+    "locode": "UAYUZ",
+    "coordinates": [
+      31.016667,
+      46.6
+    ],
+    "source": "Searoute 1.6.0 port catalog"
+  },
+  {
+    "name": "Zhanjiang",
+    "country": "China",
+    "locode": "CNZHA",
+    "coordinates": [
+      110.4,
+      21.166667
+    ],
+    "source": "Searoute 1.6.0 + approved name alias"
+  }
 ]

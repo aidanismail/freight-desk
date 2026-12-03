@@ -1,10 +1,38 @@
 """Versioned input catalog. Factors transcribed from supplied CMN screenshots."""
 SCHEMA = "PILOG-FREIGHT.1"
-FORMULA = "FD.3"
+FORMULA = "FD.4"
+GAS_FORMULA = "FD.5"
+LEGACY_VESSELS = ("Handysize", "Supramax")
+DRY_VESSELS = (*LEGACY_VESSELS, "Ultramax")
+GAS_VESSELS = ("SR", "Handy SR")
+VESSEL_CLASSES = (*DRY_VESSELS, *GAS_VESSELS)
+AMMONIA = "ammonia"
+AMMONIA_DENSITY_MT_M3 = "0.684"
+GAS_DENSITY_MT_M3 = "0.6814"
+GAS_FILL_FRACTION = "0.98"
+FULL_TOLERANCE_SELECTION = "full_tolerance"
+CLASS_HIRE_FORMULAS = ("FD.3", FORMULA, GAS_FORMULA)
+GAS_FORMULAS = (FORMULA, GAS_FORMULA)
+
+
+def is_current_gas(case):
+    return case.get("formula_version") == GAS_FORMULA and case.get("commodity") == AMMONIA
+
+
+def supports_full_tolerance_selection(case):
+    return is_current_gas(case) or (case.get("formula_version") == FORMULA and case.get("commodity") != AMMONIA)
+
+
+def vessel_families(case):
+    if case.get("formula_version") not in GAS_FORMULAS:
+        return LEGACY_VESSELS
+    return GAS_VESSELS if case.get("commodity") == AMMONIA else DRY_VESSELS
+
 COMMODITIES = {
     "urea_granular": "Urea granular",
     "ammonium_sulphate": "Ammonium sulphate / ZA",
     "ammonium_chloride": "Ammonium chloride",
+    AMMONIA: "Amonia",
 }
 # Exclusions are local weekday/minute boundaries; Monday=0, Sunday=6.
 # Factors are source observations, not universal contractual coefficients.

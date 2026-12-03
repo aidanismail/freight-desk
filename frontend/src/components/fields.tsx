@@ -1,77 +1,95 @@
 import { Check, ChevronsUpDown, X } from "lucide-react";
 import { useId, useState } from "react";
-import { fmt, inputPrecision } from "../lib/number-format";
+import { fmt, inputPrecision, parseNumberInput } from "../lib/number-format";
 import { Button } from "./ui/button";
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "./ui/command";
 import { Input as TextInput } from "./ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { Select as Menu, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 
-export function Input({ label, value, change, type = "text", optional }: {
+function RequiredMark() {
+  return <span aria-hidden="true" className="ml-1 text-pilog-danger before:content-['*']" />;
+}
+
+export function Input({ label, value, change, type = "text", optional, required, disabled, placeholder, description }: {
   label: string;
   value: unknown;
   change: (value: string) => void;
   type?: string;
   optional?: boolean;
+  required?: boolean;
+  disabled?: boolean;
+  placeholder?: string;
+  description?: string;
 }) {
   const id = useId();
   const [editing, setEditing] = useState(false);
-  const [integerDraft, setIntegerDraft] = useState("");
+  const [numericDraft, setNumericDraft] = useState("");
   const groupedInteger = type === "grouped-integer";
   const numeric = type === "number" || groupedInteger;
   const raw = typeof value === "string" || typeof value === "number" ? value : "";
-  const displayed = editing && groupedInteger ? integerDraft
-    : numeric && !editing && raw !== "" ? fmt(raw, inputPrecision[label] ?? 2)
+  const decimals = inputPrecision[label] ?? 2;
+  const displayed = numeric && editing ? numericDraft
+    : numeric && raw !== "" ? fmt(raw, decimals)
     : raw;
   return (
-    <div className="grid min-w-0 content-start gap-1.5">
+    <div className="form-field grid min-w-0 content-start gap-1.5">
       <label htmlFor={id}>
-        {label}{optional && <span className="font-normal text-pilog-muted"> (opsional)</span>}
+        {label}{required && <RequiredMark />}{optional && <span className="font-normal text-pilog-muted"> (opsional)</span>}
       </label>
-      <TextInput
-        id={id}
-        type={groupedInteger || (numeric && !editing) ? "text" : type}
-        inputMode={groupedInteger ? "numeric" : numeric ? "decimal" : undefined}
-        step={type === "number" ? "any" : undefined}
-        className={numeric ? "tabular-nums" : undefined}
-        value={displayed}
-        onFocus={numeric ? () => {
-          if (groupedInteger) setIntegerDraft(String(raw));
-          setEditing(true);
-        } : undefined}
-        onBlur={numeric ? () => setEditing(false) : undefined}
-        onChange={(event) => {
-          const text = event.target.value;
-          if (!groupedInteger) {
-            change(text);
-            return;
-          }
-          setIntegerDraft(text);
-          const integer = text.trim();
-          const valid = /^\d+$|^\d{1,3}(?:\.\d{3})+$|^\d{1,3}(?:,\d{3})+$/.test(integer);
-          change(valid ? integer.replace(/[.,]/g, "") : "");
-        }}
-      />
+      <div className="grid min-w-0 content-start gap-1.5">
+        <TextInput
+          id={id}
+          disabled={disabled}
+          aria-required={required || undefined}
+          aria-describedby={description ? `${id}-description` : undefined}
+          placeholder={placeholder}
+          type={numeric ? "text" : type}
+          inputMode={groupedInteger ? "numeric" : numeric ? "decimal" : undefined}
+          className={numeric ? "tabular-nums" : undefined}
+          value={displayed}
+          onFocus={numeric ? () => {
+            // Keep the visible string on focus so the browser can preserve its selection.
+            setNumericDraft(String(displayed));
+            setEditing(true);
+          } : undefined}
+          onBlur={numeric ? () => setEditing(false) : undefined}
+          onChange={(event) => {
+            const text = event.target.value;
+            if (!numeric) {
+              change(text);
+              return;
+            }
+            setNumericDraft(text);
+            change(parseNumberInput(text, groupedInteger, decimals));
+          }}
+        />
+        {description && <p id={`${id}-description`} className="text-xs text-pilog-muted">{description}</p>}
+      </div>
     </div>
   );
 }
 
 const emptyOption = "__empty__";
 
-export function Select({ label, options, value, change }: {
+export function Select({ label, options, value, change, required, disabledOptions }: {
   label: string;
   options: Record<string, string>;
   value: string;
   change: (value: string) => void;
+  required?: boolean;
+  disabledOptions?: string[];
 }) {
   const id = useId();
   return (
-    <div className="grid min-w-0 content-start gap-1.5">
-      <label htmlFor={id}>{label}</label>
+    <div className="form-field grid min-w-0 content-start gap-1.5">
+      <label htmlFor={id}>{label}{required && <RequiredMark />}</label>
       <Menu value={value || ("" in options ? emptyOption : "")} onValueChange={(key) => change(key === emptyOption ? "" : key)}>
-        <SelectTrigger id={id}><SelectValue placeholder="Pilih opsi" /></SelectTrigger>
+        <SelectTrigger id={id} aria-required={required || undefined}><SelectValue placeholder="Pilih opsi" /></SelectTrigger>
         <SelectContent>
-          {Object.entries(options).map(([key, name]) => <SelectItem key={key} value={key || emptyOption}>{name}</SelectItem>)}
+          {Object.entries(options).map(([key, name]) => (
+            <SelectItem key={key} value={key || emptyOption} disabled={disabledOptions?.includes(key)}>{name}</SelectItem>
+          ))}
         </SelectContent>
       </Menu>
     </div>
@@ -84,6 +102,7 @@ type PickerSelection = { value: string; change: (value: string) => void } |
 type PickerProps = PickerSelection & {
   label: string;
   options: Record<string, string>;
+  required?: boolean;
 };
 
 export function PortPicker(props: PickerProps) {
@@ -91,7 +110,7 @@ export function PortPicker(props: PickerProps) {
     search="Cari pelabuhan atau negara" empty="Pelabuhan tidak ditemukan." />;
 }
 
-export function SearchPicker({ label, options, placeholder, search, empty, ...selection }: PickerProps & {
+export function SearchPicker({ label, options, placeholder, search, empty, required, ...selection }: PickerProps & {
   placeholder: string;
   search: string;
   empty: string;
@@ -104,8 +123,8 @@ export function SearchPicker({ label, options, placeholder, search, empty, ...se
     : options[selection.value] ?? placeholder;
 
   return (
-    <div className="grid min-w-0 content-start gap-1.5">
-      <label htmlFor={id}>{label}</label>
+    <div className="form-field grid min-w-0 content-start gap-1.5">
+      <label htmlFor={id}>{label}{required && <RequiredMark />}</label>
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
           <Button id={id} variant="outline" className="h-10 w-full min-w-0 justify-between px-3 text-left font-normal">

@@ -1,4 +1,3 @@
-import { lazy, Suspense } from "react";
 import { Download } from "lucide-react";
 import {
   download,
@@ -12,9 +11,9 @@ import { Select } from "../../components/fields";
 import { Button } from "../../components/ui/button";
 import { fmt } from "../../lib/number-format";
 import { caseFilename } from "../case-history/storage";
+import { MarketContext } from "../market/context";
+import BriefContent from "./brief-content";
 
-const BriefContent = lazy(() => import("./brief-content"));
-const vesselClasses = { Handysize: "Handysize", Supramax: "Supramax" };
 const activities = [
   ["days", "Hari"],
   ["hire_usd", "Hire (USD)"],
@@ -34,6 +33,16 @@ function operationLabel(port: Case["ports"]["load"], catalog?: Catalog) {
       ? "Kalender operasi"
       : (catalog?.terms[code]?.label?.split(" · ")[0] ?? code);
   return fmt(port.rate_mt_day, 0) + " MT/hari · " + terms;
+}
+
+function gasOperationLabel(port: Case["ports"]["load"]) {
+  const units: Record<string, string> = { mt_hour: "MT/jam", m3_hour: "m³/jam", mt_day: "MT/hari", fixed_days: "hari" };
+  const unit = units[String(port.transfer_method || "mt_day")];
+  if (!unit || port.transfer_value == null) return "—";
+  const value = `${fmt(port.transfer_value, unit === "MT/hari" ? 0 : 2)} ${unit}`;
+  if (port.transfer_method === "fixed_days") return value;
+  const calendar = (port.time_basis ?? (port.transfer_hours_basis === "working" ? "calendar" : "factor")) === "calendar";
+  return `${value} · ${calendar ? "Kalender operasi" : port.terms ?? "SHINC"}`;
 }
 
 function FreightCard({
@@ -57,16 +66,17 @@ function FreightCard({
   const route = [load, discharge]
     .map((port) => [port.name, port.country].filter(Boolean).join(", "))
     .join(" → ");
-  const excess = maximum?.capacity?.excess_mt;
+  const currentGas = data.formula_version === "FD.5";
+  const labels = currentGas ? ["Transfer muat", "Transfer bongkar"] : ["Kapasitas muat harian", "Kapasitas bongkar harian"];
   const details = [
     ["Kelas kapal", family],
     ["Quantity", fmt(row.cargo_mt, 0) + " MT"],
-    ["Kapasitas muat harian", operationLabel(load, catalog)],
-    ["Kapasitas bongkar harian", operationLabel(discharge, catalog)],
+    [labels[0], currentGas ? gasOperationLabel(load) : operationLabel(load, catalog)],
+    [labels[1], currentGas ? gasOperationLabel(discharge) : operationLabel(discharge, catalog)],
     ["Durasi voyage", row.feasible ? fmt(row.days) + " hari" : "—"],
     [
       "Kapasitas muat estimasi",
-      row.capacity ? fmt(row.capacity.limit_mt, 0) + " MT" : "—"
+      row.capacity?.limit_mt != null ? fmt(row.capacity.limit_mt, 0) + " MT" : "—"
     ]
   ];
   const selling = row.commercial;
@@ -75,38 +85,22 @@ function FreightCard({
       aria-label="Ringkasan Commercial Brief"
       className="mt-4 overflow-hidden rounded-xl border border-pilog-line border-t-[3px] border-t-pilog-primary"
     >
-      <div className="grid gap-4 bg-pilog-notice/75 p-4 sm:p-5 md:grid-cols-[minmax(10rem,auto)_1fr] md:items-center md:gap-6">
+      <div className="grid gap-4 bg-pilog-notice/75 p-4 sm:px-5 md:grid-cols-[auto_minmax(0,1fr)] md:items-center md:gap-6">
         <div>
-          <p className="text-sm font-medium text-pilog-muted">
-            Indikasi freight
-          </p>
-          {row.feasible ? (
-            <>
-              <p className="mt-1 text-[clamp(1.8rem,5vw,3rem)] leading-none font-bold tracking-tight text-pilog-action tabular-nums">
-                {fmt(row.minimum_offer_usd_mt)}{" "}
-                <span className="inline-block text-sm font-semibold tracking-normal text-pilog-muted">
-                  USD/MT
-                </span>
-              </p>
-              <p className="mt-1.5 text-xs text-pilog-muted">
-                Basis biaya voyage
-              </p>
-            </>
-          ) : (
-            <p className="mt-1 font-semibold text-pilog-danger">
-              Belum dapat dihitung
+          <p className="text-sm font-medium text-pilog-muted">Indikasi freight</p>
+          {row.feasible && row.minimum_offer_usd_mt != null ? (
+            <p className="mt-1 text-3xl leading-tight font-bold tracking-tight text-pilog-action tabular-nums">
+              {fmt(row.minimum_offer_usd_mt)}{" "}
+              <span className="text-sm font-semibold tracking-normal text-pilog-muted">USD/MT</span>
             </p>
+          ) : (
+            <p className="mt-1 text-sm font-semibold text-pilog-danger">Belum dapat dihitung</p>
           )}
         </div>
         <div className="min-w-0 border-t border-pilog-line pt-3 md:border-t-0 md:border-l md:pt-0 md:pl-6">
           <h3 className="mb-1 wrap-anywhere text-base">{route}</h3>
-          <p className="text-sm text-pilog-muted">{commodity}</p>
-          <p className="mt-0.5 text-sm text-pilog-muted">
-            {fmt(data.distance_nm, 0)} NM
-          </p>
-          {!row.feasible && (
-            <p className="mt-2 text-sm font-medium">{action}</p>
-          )}
+          <p className="text-sm text-pilog-muted">{commodity} · {fmt(data.distance_nm, 0)} NM</p>
+          {!row.feasible && <p className="mt-2 text-sm font-medium">{action}</p>}
         </div>
       </div>
       <dl className="grid grid-cols-2 gap-x-4 gap-y-3 p-4 sm:p-5 lg:grid-cols-3">
@@ -117,10 +111,12 @@ function FreightCard({
           </div>
         ))}
       </dl>
-      {row.feasible && maximum?.capacity && !maximum.feasible && (
-        <p className="px-4 pb-3 text-sm text-pilog-danger sm:px-5">
-          Muatan maksimum {fmt(maximum.cargo_mt, 0)} MT melebihi kapasitas
-          {excess == null ? "." : " sebesar " + fmt(excess) + " MT."}
+      {row.feasible && maximum?.status === "CAPACITY_FAIL" && (
+        <p className="px-4 pb-3 text-sm sm:px-5">
+          <strong>Indikasi untuk {fmt(row.cargo_mt, 0)} MT.</strong>{" "}
+          <span className="text-pilog-danger">
+            Toleransi +{fmt(data.tolerance_percent, 0)}% ({fmt(maximum.cargo_mt, 0)} MT) melebihi kapasitas kapal.
+          </span>
         </p>
       )}
       {row.feasible && (
@@ -160,27 +156,52 @@ function FreightCard({
   );
 }
 
-function FreightDetails({ rows }: { rows: Record<string, Row> }) {
+function FreightDetails({ rows, isGas }: { rows: Record<string, Row>; isGas: boolean }) {
   const capacity = rows.nominal.capacity;
   const ledger = rows.nominal.ledger ?? [];
-  const headroom = fmt(capacity?.cargo_headroom_mt, 0);
+  const headroom = capacity?.cargo_headroom_mt;
+  const tankTotal = capacity?.gross_tank_utilisation_pct;
+  const tankLimit = capacity?.usable_limit_utilisation_pct ?? capacity?.hold_utilisation_percent;
+  const hasTimeline = ledger.some(line => line.start_at);
+  const columns = hasTimeline ? [
+    ...activities.slice(0, 2), ["vlsfo_mt", "VLSFO (MT)"], ["lsmgo_mt", "LSMGO (MT)"],
+    ...activities.slice(2, 4), ["other_usd", "Biaya lain (USD)"], activities[4]
+  ] : activities;
   return (
     <details>
       <summary>Rincian biaya dan toleransi</summary>
-      {capacity?.hold_utilisation_percent != null && (
+      {isGas && rows.nominal.feasible && headroom != null && (
+        <p className="mb-3 text-sm">
+          {Number(headroom) === 0 ? "Muatan mencapai batas estimasi." : Number(headroom) < 1
+            ? "Sisa kapasitas muat kurang dari 1 MT." : <>
+            Sisa kapasitas muat sekitar <strong>{fmt(headroom, 0)} MT</strong>.
+          </>}
+        </p>
+      )}
+      {isGas && tankLimit != null && (
+        <p className="mb-3 text-sm">
+          Tangki terisi {tankTotal != null && <><strong>{fmt(tankTotal, 1)}%</strong> dari volume total · </>}
+          <strong>{fmt(tankLimit, 1)}%</strong> dari batas volume estimasi.
+        </p>
+      )}
+      {!isGas && capacity?.hold_utilisation_percent != null && (
         <p className="mb-3 text-sm">
           Utilisasi ruang palka <strong>{fmt(capacity.hold_utilisation_percent, 1)}%</strong>
-          {Number(capacity.cargo_headroom_mt) >= 1 && (
-            <> · Sisa kapasitas muat estimasi <strong>{headroom} MT</strong></>
+          {Number(headroom) >= 1 && (
+            <> · Sisa kapasitas muat estimasi <strong>{fmt(headroom, 0)} MT</strong></>
           )}
         </p>
       )}
+      {rows.nominal.vlsfo_mt != null && <p className="mb-3 text-sm">
+        VLSFO {fmt(rows.nominal.vlsfo_mt)} MT · LSMGO {fmt(rows.nominal.lsmgo_mt)} MT
+      </p>}
       {ledger.length > 0 && <div className="overflow-x-auto">
         <table>
           <thead>
             <tr>
               <th>Aktivitas</th>
-              {activities.map(([key, label]) => (
+              {hasTimeline && <th>Mulai–selesai</th>}
+              {columns.map(([key, label]) => (
                 <th key={key}>{label}</th>
               ))}
             </tr>
@@ -189,7 +210,9 @@ function FreightDetails({ rows }: { rows: Record<string, Row> }) {
             {ledger.map((line, i) => (
               <tr key={i}>
                 <td>{String(line.activity)}</td>
-                {activities.map(([key]) => (
+                {hasTimeline && <td>{String(line.start_local ?? line.start_at ?? "—")}
+                  <br />{String(line.end_local ?? line.end_at ?? "—")}</td>}
+                {columns.map(([key]) => (
                   <td key={key}>{fmt(line[key], key === "port_da_usd" ? 0 : 2)}</td>
                 ))}
               </tr>
@@ -204,7 +227,7 @@ function FreightDetails({ rows }: { rows: Record<string, Row> }) {
               <th>Muatan</th>
               <th>MT</th>
               <th>Hari</th>
-              <th>Freight (USD/MT)</th>
+              <th>Indikasi freight (USD/MT)</th>
             </tr>
           </thead>
           <tbody>
@@ -214,7 +237,9 @@ function FreightDetails({ rows }: { rows: Record<string, Row> }) {
                 <td>{fmt(row.cargo_mt)}</td>
                 <td>{fmt(row.days)}</td>
                 <td>
-                  {row.feasible ? fmt(row.freight_usd_mt) : "Periksa kapasitas"}
+                  {row.feasible ? fmt(row.minimum_offer_usd_mt) :
+                    row.status === "INPUT_ERROR" ? "Periksa input" :
+                    row.status === "COMPATIBILITY_FAIL" ? "Kompatibilitas tidak sesuai" : "Tidak muat"}
                 </td>
               </tr>
             ))}
@@ -241,6 +266,10 @@ export function Results({
   const { result, case: data, brief } = evaluation;
   const family = result.vessel_class ?? Object.keys(result.classes)[0];
   const rows = result.classes[family];
+  const options = catalog?.vessel_options?.[String(data.commodity)] ?? Object.keys(data.profiles);
+  const usesStoredProfiles = options.some((name) => !(name in data.profiles));
+  const eligible = result.eligible_vessels ?? options;
+  const unavailable = options.filter(name => !eligible.includes(name));
 
   return (
     <section
@@ -257,8 +286,9 @@ export function Results({
             <fieldset disabled={busy} className="min-w-36">
               <Select
                 label="Kelas kapal"
-                options={vesselClasses}
-                value={result.vessel_class}
+                options={Object.fromEntries(options.map((name) => [name, unavailable.includes(name) ? `${name} · Tidak memenuhi kapasitas` : name]))}
+                disabledOptions={unavailable}
+                value={usesStoredProfiles ? "" : result.vessel_class}
                 change={(name) => changeVessel(name as VesselClass)}
               />
             </fieldset>
@@ -290,20 +320,14 @@ export function Results({
           catalog={catalog}
         />
       )}
-      {rows?.nominal.capacity && <FreightDetails rows={rows} />}
+      {rows && <MarketContext market={evaluation.market} nominal={rows.nominal} family={family}
+        commodity={catalog?.commodities[String(data.commodity)] ?? String(data.commodity)} />}
+      {rows?.nominal.capacity && <FreightDetails rows={rows} isGas={data.commodity === "ammonia"} />}
       {brief ? (
-        <Suspense
-          fallback={
-            <p className="mt-3 text-sm text-pilog-muted" role="status">
-              Memuat brief…
-            </p>
-          }
-        >
-          <BriefContent
-            brief={brief}
-            latestFearnpulse={latestFearnpulse !== data.market_snapshot?.fetched_at ? latestFearnpulse : undefined}
-          />
-        </Suspense>
+        <BriefContent
+          brief={brief}
+          latestFearnpulse={latestFearnpulse !== data.market_snapshot?.fetched_at ? latestFearnpulse : undefined}
+        />
       ) : (
         <p className="mt-3 text-sm text-pilog-muted">
           Hitung ulang untuk membuat Commercial Brief terbaru.

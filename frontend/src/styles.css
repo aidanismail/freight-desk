@@ -79,4 +79,9 @@
   .workspace-section {
     @apply mb-4 min-w-0 rounded-xl border border-pilog-line bg-white p-4 shadow-xs sm:p-5 lg:p-6;
   }
+
+  .form-grid > .form-field {
+    grid-row: span 2;
+    grid-template-rows: subgrid;
+  }
 }

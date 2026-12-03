@@ -5,7 +5,7 @@ def recommend(result):
     incomplete = [row["vessel_class"] for row in nominal if row["status"] == "INPUT_ERROR"]
     if not feasible:
         if incomplete:
-            return {"action": "Lengkapi input kapal sebelum menentukan opsi.",
+            return {"action": "Lengkapi input kapal untuk menghitung freight.",
                     "status": "REVISE", "selected": [], "reasons": ["VESSEL_INPUT_INCOMPLETE"]}
         return {"action": "Ubah muatan atau profil kapal sebelum melanjutkan.",
                 "status": "REVISE", "selected": [], "reasons": ["NO_FEASIBLE_NOMINAL_OPTION"]}
@@ -16,18 +16,18 @@ def recommend(result):
     names = [row["vessel_class"] for row in winners]
     quote = winners[0]["commercial"]
     negative = quote is not None and quote["surplus_usd"] < 0
-    limited = any(not result["classes"][name]["maximum"]["feasible"] for name in names)
+    limited = any(result["classes"][name]["maximum"]["status"] == "CAPACITY_FAIL" for name in names)
+    limit_action = " Batasi muatan dalam penawaran atau cek kelas kapal yang dapat memenuhi toleransi penuh."
     action = ("Naikkan tarif jual atau ubah biaya/operasi sebelum menawarkan." if negative else
-              "Gunakan " + " / ".join(names) + " sebagai dasar penawaran; batasi muatan sesuai kapasitas." if limited else
-              "Gunakan " + " / ".join(names) + " sebagai dasar penawaran.")
+              "Gunakan " + " / ".join(names) + " sebagai dasar penawaran untuk muatan nominal.")
     if result.get("vessel_selection") == "requested" and not negative:
-        action = f"Indikasi freight {names[0]} menjadi acuan biaya untuk penawaran."
-        if limited:
-            action += " Batasi muatan sesuai kapasitas kapal."
+        action = f"Gunakan indikasi freight {names[0]} untuk muatan nominal."
     basis = {"auto": "NOMINAL_CAPACITY_MATCH", "requested": "USER_SELECTED_VESSEL"}
-    reasons = [basis.get(result.get("vessel_selection"), "LOWEST_COST_FEASIBLE_NOMINAL")]
+    reasons = ["FULL_TOLERANCE_CAPACITY_MATCH" if result.get("selection_basis") == "full_tolerance" else
+               basis.get(result.get("vessel_selection"), "LOWEST_COST_FEASIBLE_NOMINAL")]
     if limited:
         reasons.append("UPPER_TOLERANCE_NOT_FULLY_FEASIBLE")
+        action += limit_action
     if negative:
         reasons.append("SELLING_RATE_BELOW_MODELED_COST")
     if quote is None:
@@ -36,6 +36,15 @@ def recommend(result):
         reasons.append("EQUAL_COST_OPTIONS")
     if incomplete:
         reasons.append("VESSEL_INPUT_INCOMPLETE")
-        action += " Lengkapi input " + " / ".join(incomplete) + " untuk membandingkan kedua kelas."
-    return {"action": action, "status": "REPRICE" if negative else "PREPARE_OFFER",
+        action += " Lengkapi input " + " / ".join(incomplete) + " untuk membandingkan kelas kapal."
+    if result["formula_version"] == "FD.5" and any(row["status"] == "PROVISIONAL" for row in winners):
+        reasons.append("GAS_COMPATIBILITY_OR_CAPACITY_UNVERIFIED")
+        action = "Gunakan indikasi untuk estimasi awal. Konfirmasi batas muat dan kompatibilitas kapal serta terminal sebelum menawarkan."
+        if negative:
+            action += " Tarif jual juga perlu dinaikkan atau biaya voyage ditinjau."
+        if limited:
+            action += limit_action
+        return {"action": action, "status": "PROVISIONAL", "selected": names, "reasons": reasons}
+    status = "REPRICE" if negative else "LIMIT_QUANTITY" if limited else "PREPARE_OFFER"
+    return {"action": action, "status": status,
             "selected": names, "reasons": reasons}

@@ -1,0 +1,57 @@
+{
+  "SR": {
+    "vessel": "Epsilongas",
+    "source": "TBA Form C - Ammonia.pdf, hlm. 1–4",
+    "source_sha256": "d2af06bffb475e7fdd045d59fc3f44c7750a54c523d010e9ec289d92d224b37a",
+    "technical_reference": null,
+    "spec": {
+      "tank_m3": "5657.730",
+      "ammonia_cargo_limit_mt": "3778.073",
+      "dwt_mt": "6175",
+      "summer_draft_m": "7.74",
+      "speed_knots": "14.5",
+      "ballast_speed_knots": "14.5"
+    },
+    "assumptions": {
+      "sea_vlsfo_mt_day": "14",
+      "sea_lsmgo_mt_day": "3",
+      "ballast_vlsfo_mt_day": "14",
+      "ballast_lsmgo_mt_day": "3",
+      "port_vlsfo_mt_day": "0",
+      "port_lsmgo_mt_day": "6"
+    },
+    "assumptions_basis": "Estimasi dari Form C: konsumsi mesin utama 14 MT/hari dianggap VLSFO; auxiliary 3–6 MT/hari LSMGO. Laju dan konsumsi yang sama dipakai sebagai estimasi untuk ballast."
+  },
+  "Handy SR": {
+    "vessel": "Navigator Yauza",
+    "source": "https://www.sec.gov/Archives/edgar/data/1581804/000162828026017320/nvgs-20251231.htm",
+    "technical_reference": "https://navigatorgas.com/our-services/fleet/",
+    "spec": {
+      "tank_m3": "22000"
+    },
+    "assumptions": {},
+    "planning_profile": {
+      "vessel": "MT Nashwan",
+      "source": "Gas Form C - MT Nashwan, 21 September 2022, hlm. 3, 5–6",
+      "source_sha256": "6613d306a7e23aee43d9f87f9e8a1499833ecdcbac0fcfcc3c34e36c445a7bae",
+      "technical_reference": null,
+      "spec": {
+        "tank_m3": "22599.165",
+        "ammonia_cargo_limit_mt": "15101.5",
+        "dwt_mt": "16922",
+        "summer_draft_m": "8.817",
+        "speed_knots": "16.0",
+        "ballast_speed_knots": "16.25",
+        "sea_vlsfo_mt_day": "31",
+        "ballast_vlsfo_mt_day": "30"
+      },
+      "assumptions": {
+        "sea_lsmgo_mt_day": "0.2",
+        "ballast_lsmgo_mt_day": "0.2",
+        "port_vlsfo_mt_day": "0",
+        "port_lsmgo_mt_day": "8"
+      },
+      "assumptions_basis": "MGO di laut 0,2 MT/hari mengikuti benchmark Handysize gas Argus hlm. 12. Gas Form C mencatat 8 MT/hari di pelabuhan dan pemakaian LSMGO untuk auxiliary. Estimasi mengalokasikan seluruh 8 MT/hari ke LSMGO."
+    }
+  }
+}

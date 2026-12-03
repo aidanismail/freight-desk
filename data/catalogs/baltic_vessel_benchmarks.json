@@ -17,6 +17,31 @@
       "tpc_mt_cm": "49"
     },
     "Supramax": {
+      "page": 48,
+      "source_url": "https://www.balticexchange.com/content/dam/balticexchange/consumer/documents/data-services/documentation/ocean-bulk-guides-policies/Guide%20to%20BEA%20Indices.pdf",
+      "dwt_mt": "58328",
+      "speed_knots": "12",
+      "sea_fo_mt_day": "24",
+      "sea_do_mt_day": "0",
+      "summer_draft_m": "12.80",
+      "grain_m3": "72360",
+      "tpc_mt_cm": "57.5",
+      "speed_options": [
+        {
+          "laden_knots": "12",
+          "laden_fo_mt_day": "24",
+          "ballast_knots": "12.5",
+          "ballast_fo_mt_day": "23"
+        },
+        {
+          "laden_knots": "14",
+          "laden_fo_mt_day": "33",
+          "ballast_knots": "14",
+          "ballast_fo_mt_day": "32"
+        }
+      ]
+    },
+    "Ultramax": {
       "page": 83,
       "dwt_mt": "63500",
       "speed_knots": "14",

@@ -1,0 +1,21 @@
+{
+  "provider": "Fearnpulse / Fearnleys",
+  "report_id": "6d1e4dc4-c0e5-4a70-be54-28aa89b853b9",
+  "fetched_at": "2026-12-03T06:55:29.689441+00:00",
+  "gas_rates": {
+    "SR": {
+      "value": "590000",
+      "unit": "USD/month",
+      "series": "SR (6 500 cbm)",
+      "source_observed_on": "2026-12-02",
+      "source_reference": "https://fearnpulse.com/#3"
+    },
+    "Handy SR": {
+      "value": "980000",
+      "unit": "USD/month",
+      "series": "HDY SR (20-22 000 cbm)",
+      "source_observed_on": "2026-12-02",
+      "source_reference": "https://fearnpulse.com/#3"
+    }
+  }
+}

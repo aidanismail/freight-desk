@@ -1,4 +1,4 @@
-import type { Case, Evaluation, Fields } from "../../api/client";
+import type { Case, Evaluation, Fields, VesselClass } from "../../api/client";
 
 export type HistoryEntry = {
   id: string;
@@ -14,6 +14,7 @@ type CaseDraft = {
   edits: Fields;
   resultVisible: boolean;
   marketChanged?: boolean;
+  vesselChoice?: VesselClass;
 };
 
 export function readDraft(id: string): CaseDraft | undefined {
@@ -69,11 +70,11 @@ export function readHistory(): HistoryEntry[] {
 
 export function storeCalculation({ case: caseData, result, brief, market, package_format }: Evaluation,
   id: string, previous?: Pick<HistoryEntry, "savedAt">): void {
-  const { vessel_class, classes, recommendation, input_sha256 } = result;
+  const { vessel_class, vessel_selection, eligible_vessels, classes, recommendation, input_sha256 } = result;
   const entry: HistoryEntry = {
     id,
     savedAt: previous?.savedAt ?? new Date().toISOString(),
-    evaluation: { case: caseData, result: { vessel_class, classes, recommendation, input_sha256 }, brief, market, package_format }
+    evaluation: { case: caseData, result: { vessel_class, vessel_selection, eligible_vessels, classes, recommendation, input_sha256 }, brief, market, package_format }
   };
   window.localStorage.setItem(historyPrefix + id, JSON.stringify(entry));
 }

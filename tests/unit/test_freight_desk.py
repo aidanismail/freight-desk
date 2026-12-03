@@ -25,7 +25,7 @@ def example():
         start_at="2026-11-09T00:00:00+00:00", bunker_delay_days="0",
         ports={"load": port, "discharge": discharge}, selling_freight_usd_mt=None, other_costs=[],
         fuel={"VLSFO": {"value": "500"}, "LSMGO": {"value": "800"}},
-        profiles={"Handysize": profile, "Supramax": deepcopy(profile)})
+        profiles={"Handysize": profile, "Supramax": deepcopy(profile), "Ultramax": deepcopy(profile)})
 
 
 class FreightEngineTests(unittest.TestCase):

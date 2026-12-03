@@ -10,13 +10,13 @@ from pilog_cfr_dss.application.freight_desk import (
     default_case, evaluate, export_case, import_case, matrix, override, digest, select_terms, sync_fearnpulse)
 from pilog_cfr_dss.calculations.freight_desk import calculate
 from pilog_cfr_dss.sources.fearnpulse import latest_saved
-from pilog_cfr_dss.sources.fertilizer_reports import read_assessments, for_product, _read, destination_context, nearby_freight
+from pilog_cfr_dss.sources.fertilizer_reports import read_assessments, for_product, _read, destination_context, nearby_freight, market_context
 from pilog_cfr_dss.reporting.commercial_brief import commercial_brief
 from tests.unit.test_freight_desk import example
 from pilog_cfr_dss.models.freight_desk import terms_catalog
 def benchmark():
-    return {"provider": "FIS", "observed_on": "2026-10-30", "ingested_at": "2026-11-24T00:00:00+00:00",
-            "source_sha256": "demo", "source_file": "synthetic.pdf",
+    return {"provider": "FreightX", "observed_on": "2026-12-01", "fetched_at": "2026-12-02T00:00:00+00:00",
+            "source_sha256": "demo", "source_url": "https://freightx.gr/reports/",
             "series": {code: {"value": value, "unit": "USD/day", "page": 1}
                        for code, value in (("HS7TC", "16000"), ("S11TC", "22000"))}}
 
@@ -33,10 +33,10 @@ class FreightIntegrationTests(unittest.TestCase):
             self.assertEqual(self.case["ports"][side]["time_margin_percent"], "25")
 
     def test_class_hire_is_used_in_engine_brief_and_replay(self):
-        from pilog_cfr_dss.application.freight_desk import apply_fis
+        from pilog_cfr_dss.application.freight_desk import apply_hire_benchmark
         c = deepcopy(self.case)
         data = benchmark()
-        apply_fis(c, data)
+        apply_hire_benchmark(c, data)
         result = evaluate(c)
         handy = result["classes"]["Handysize"]["nominal"]
         supra = result["classes"]["Supramax"]["nominal"]
@@ -46,11 +46,11 @@ class FreightIntegrationTests(unittest.TestCase):
             ctx.prec = 40
             self.assertEqual(handy["hire_usd"], handy["days"] * D("16000"))
         brief = commercial_brief(result)
-        self.assertIn("FIS HS7TC", brief)
+        self.assertIn("FreightX HS7TC", brief)
         restored = import_case(export_case(c))
         self.assertEqual(calculate(restored), calculate(c))
         override(c, "profiles.Handysize.hire_usd_day", "12000")
-        apply_fis(c, data)
+        apply_hire_benchmark(c, data)
         self.assertEqual(calculate(c)["classes"]["Handysize"]["nominal"]["hire_rate_usd_day"], D("12000"))
 
     def test_bunker_refresh_updates_provenance_and_keeps_manual_price(self):
@@ -70,10 +70,25 @@ class FreightIntegrationTests(unittest.TestCase):
         case = deepcopy(self.case)
         case["profiles"]["Handysize"]["hire_usd_day"] = None
         case["profiles"]["Supramax"]["hire_usd_day"] = "0"
+        case["profiles"]["Ultramax"]["hire_usd_day"] = "0"
         result = evaluate(case)
         self.assertEqual(result["classes"]["Supramax"]["nominal"]["error"], "HIRE_MUST_BE_POSITIVE")
         self.assertEqual(result["recommendation"]["reasons"], ["VESSEL_INPUT_INCOMPLETE"])
         self.assertIn("Input perlu diperiksa", commercial_brief(result))
+
+    def test_ammonia_market_ranks_parcels_by_route_and_keeps_product_prices_separate(self):
+        snapshot = read_assessments(ROOT, scope="gas")
+        ports = {"load": {"name": "Bontang", "country": "Indonesia"},
+                 "discharge": {"name": "Ulsan", "country": "South Korea"}}
+        for cargo, expected in (("14900", "58.20"), ("25300", "41.31")):
+            rows = nearby_freight(snapshot, "ammonia", ports, cargo)
+            self.assertEqual((rows[0]["low"], rows[0]["observation_date"]), (expected, "2026-09-09"))
+            self.assertEqual(rows[0]["label"], "Bontang → Ulsan")
+            self.assertTrue(all(row["product"] == "ammonia" and row["kind"] == "freight" for row in rows))
+        prices = destination_context(snapshot, "ammonia", ports["discharge"])
+        self.assertEqual({price["publisher"] for price in prices}, {"Argus", "Fertecon"})
+        self.assertTrue(all(price["basis"] == "CFR" for price in prices))
+        self.assertEqual(nearby_freight(snapshot, "urea_granular", ports, "14900"), [])
 
     def test_sources_for_three_products_and_no_fabricated_fertecon_chloride(self):
         snapshot=read_assessments(ROOT)
@@ -101,6 +116,27 @@ class FreightIntegrationTests(unittest.TestCase):
         self.assertTrue(all("prilled" not in r["label"].lower() for r in urea))
         point=next(r for r in rows if r.get("symbol")=="SMEAA04")
         self.assertEqual((point["low"],point["high"]),("120.00","120.00"))
+
+    def test_market_table_labels_product_and_keeps_route_benchmarks_separate(self):
+        snapshot = read_assessments(ROOT)
+        for product, port, country, label in (
+            ("urea_granular", "Mundra", "India", "Urea granular"),
+            ("ammonium_sulphate", "Hai Phong", "Vietnam", "Ammonium sulphate / ZA"),
+            ("ammonium_chloride", "Hai Phong", "Vietnam", "Ammonium chloride"),
+            ("ammonia", "Ulsan", "South Korea", "Amonia"),
+        ):
+            with self.subTest(product=product):
+                context = market_context({"report_snapshot": snapshot, "cargo_mt": "15000", "commodity": product,
+                    "ports": {"load": {"name": "Bontang", "country": "Indonesia"},
+                              "discharge": {"name": port, "country": country}}})
+                self.assertTrue(context["prices"])
+                self.assertTrue(all(row["product_label"] == label for row in context["prices"]))
+                for row in context["voyages"]:
+                    self.assertEqual(row["product_label"], "Pupuk curah kering" if row["product"] == "dry_bulk_fertilizer" else label)
+                if product == "ammonia":
+                    self.assertEqual(context["voyages"][0]["label"], "Bontang → Ulsan")
+                elif product == "urea_granular":
+                    self.assertTrue(all(row["route_scope"] == "destination" for row in context["voyages"]))
 
     def test_hash_cache_mismatch_not_accepted(self):
         p=next((ROOT/"data/sources/market/argus").glob("Argus*Nitrogen*.pdf"))
@@ -219,8 +255,11 @@ class FreightIntegrationTests(unittest.TestCase):
         a=c["ports"]["load"];b=c["ports"]["discharge"]
         cells=matrix(c,[(a["name"],a["country"])],[(b["name"],b["country"])],"Handysize",ROOT)
         self.assertEqual(cells[0]["rate"],calculate(c)["classes"]["Handysize"]["nominal"]["freight_usd_mt"])
-        self.assertEqual(cells[0]["delta"],0)
-        self.assertEqual(c,old)
+        self.assertEqual(cells[0]["delta"], 0)
+        self.assertEqual(cells[0]["indication_delta"], 0)
+        self.assertEqual(cells[0]["scenario"]["minimum_offer_usd_mt"],
+                         calculate(c)["classes"]["Handysize"]["nominal"]["minimum_offer_usd_mt"])
+        self.assertEqual(c, old)
 
     def test_matrix_route_failure_not_zero_and_draft_not_inherited(self):
         c=deepcopy(self.case);c["ports"]["load"]["draft_limit_m"]="12"
@@ -245,3 +284,5 @@ class FreightIntegrationTests(unittest.TestCase):
         self.assertEqual(derived["ports"]["discharge"]["time_margin_percent"],"24.3")
         self.assertIsNone(derived["ports"]["discharge"]["draft_limit_m"])
         self.assertEqual(cells[0]["rate"],calculate(derived)["classes"]["Handysize"]["nominal"]["freight_usd_mt"])
+        base_indication = calculate(c)["classes"]["Handysize"]["nominal"]["minimum_offer_usd_mt"]
+        self.assertEqual(cells[0]["indication_delta"], cells[0]["scenario"]["minimum_offer_usd_mt"] - base_indication)

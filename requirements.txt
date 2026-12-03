@@ -1,11 +1,7 @@
 # Dependensi aplikasi dan CLI.
 fastapi==0.165.0
 uvicorn==0.54.0
-pypdf>=6,<7
-openpyxl>=3.1,<4
-geopy==2.5.0
 searoute==1.6.0
 pypdfium2==5.14.0
-pycountry==26.2.16
 requests>=2.31,<3
 tzdata>=2024.1

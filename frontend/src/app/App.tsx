@@ -16,7 +16,6 @@ import {
 } from "../api/client";
 import { casePort, Voyage } from "../features/voyage/inputs";
 import { Hire } from "../features/market/hire";
-import { MarketContext } from "../features/market/context";
 import { Results } from "../features/commercial-brief/results";
 import { SpreadMatrix } from "../features/spread-matrix/matrix";
 import { CaseHistory } from "../features/case-history/sidebar";
@@ -38,10 +37,27 @@ const capacityFields = [
   "summer_draft_m",
   "tpc_mt_cm",
   "bunkers_allowance_mt",
-  "constants_allowance_mt"
+  "constants_allowance_mt",
+  "tank_m3",
+  "ammonia_cargo_limit_mt"
 ];
 
 type CaseResponse = { case: Case; market_fallback: boolean };
+
+function needsAmmoniaDefaults(data: Case, edits: Fields) {
+  if (data.commodity !== "ammonia" || data.formula_version !== "FD.5") return false;
+  const missing = (path: string, value: unknown) =>
+    !(path in edits) && value == null && data.sources[path]?.status !== "manual_override";
+  return Object.entries(data.ports).some(([side, port]) =>
+    missing(`ports.${side}.port_da_usd`, port.port_da_usd) ||
+    ((!port.transfer_method || port.transfer_method === "mt_day") &&
+      missing(`ports.${side}.transfer_value`, port.transfer_value))
+  ) || Object.entries(data.profiles).some(([family, profile]) =>
+    ["speed_knots", "ballast_speed_knots", "hire_usd_day"].some(key =>
+      missing(`profiles.${family}.${key}`, profile[key])
+    )
+  );
+}
 
 export function App() {
   const [catalog, setCatalog] = useState<Catalog>();
@@ -50,10 +66,10 @@ export function App() {
   const [result, setResult] = useState<Evaluation>();
   const [busy, setBusy] = useState("Memuat Freight Desk…");
   const [error, setError] = useState("");
-  const [fallback, setFallback] = useState(false);
   const [marketChanged, setMarketChanged] = useState(false);
   const [history, setHistory] = useState(readHistory);
   const [activeEntry, setActiveEntry] = useState<string>();
+  const [vesselChoice, setVesselChoice] = useState<VesselClass>();
   const [historyError, setHistoryError] = useState("");
   const [vesselPreview, setVesselPreview] = useState<{
     input: string;
@@ -62,9 +78,10 @@ export function App() {
   const input = useRef<HTMLInputElement>(null);
   const currentEntry = history.find((entry) => entry.id === activeEntry);
 
-  function reset(next: Case | undefined, changes: Fields = {}) {
+  function reset(next: Case | undefined, changes: Fields = {}, selected?: VesselClass) {
     setCase(next);
     setEdits(changes);
+    setVesselChoice(selected && next?.profiles[selected] ? selected : undefined);
     setResult(undefined);
     setMarketChanged(false);
     setHistoryError("");
@@ -94,7 +111,6 @@ export function App() {
     const response = await request<CaseResponse>("/cases/default");
     reset(response.case);
     navigate(response.case.case_id, replace);
-    setFallback(response.market_fallback);
   }
   async function restoreCase() {
     const id = window.location.pathname.slice(1);
@@ -109,15 +125,21 @@ export function App() {
       throw new Error("Kasus ini tidak tersimpan di browser ini. Buat kasus baru atau buka paket kasus.");
     }
     const previousResult = draft?.resultVisible !== false ? saved : undefined;
-    reset(data, draft?.edits);
+    const savedChoice = saved?.result.vessel_selection === "requested" ? saved.result.vessel_class : undefined;
+    reset(data, draft?.edits, draft ? draft.vesselChoice : (savedChoice ?? data.vessel_choice));
     navigate(id);
     setResult(previousResult);
     setMarketChanged(Boolean(draft?.marketChanged));
+    if (data.commodity === "ammonia" && (previousResult || data.case_id !== id)) return;
+    const changes = draft?.edits ?? {};
+    const fillDefaults = !saved && needsAmmoniaDefaults(data, changes);
     const refresh = await request<CaseResponse & { prices_changed: boolean; market: MarketData }>(
-      "/cases/refresh-market", { case: data }
+      "/cases/refresh-market", fillDefaults
+        ? { case: data, edits: changes, fill_ammonia_defaults: true }
+        : { case: data }
     );
     setCase(refresh.case);
-    setFallback(refresh.market_fallback);
+    if (fillDefaults) setEdits({});
     if (refresh.prices_changed && previousResult) {
       setResult(undefined);
       setMarketChanged(true);
@@ -142,24 +164,36 @@ export function App() {
     if (!activeEntry || !caseData) return;
     try {
       storeDraft(activeEntry, {
-        case: caseData, edits, resultVisible: Boolean(result), marketChanged
+        case: caseData, edits, resultVisible: Boolean(result), marketChanged, vesselChoice
       });
     } catch {
       setHistoryError("Perubahan gagal disimpan di browser. Gunakan Download kasus untuk menyimpan paket ini.");
     }
-  }, [activeEntry, caseData, edits, result, marketChanged]);
+  }, [activeEntry, caseData, edits, result, marketChanged, vesselChoice]);
   const cargo = get("cargo_mt");
+  const isGas = caseData?.commodity === "ammonia";
+  const currentGas = isGas && caseData?.formula_version === "FD.5";
   const stowageFactor = get("stowage_factor_m3_mt");
-  const cargoReady = Number.isFinite(Number(cargo)) && Number(cargo) >= 1;
-  const stowageReady =
-    Number.isFinite(Number(stowageFactor)) && Number(stowageFactor) > 0;
+  const cargoReady = Number.isFinite(Number(cargo)) && (currentGas ? Number(cargo) > 0 : Number(cargo) >= 1);
+  const stowageReady = isGas ||
+    (Number.isFinite(Number(stowageFactor)) && Number(stowageFactor) > 0);
   const capacityInput =
     caseData && cargoReady && stowageReady
-      ? JSON.stringify({
+      ? currentGas ? JSON.stringify({
+          vessel_class: vesselChoice ?? "auto",
+          use_full_tolerance: true,
+          case: caseData,
+          edits
+        }) : JSON.stringify({
+          vessel_class: vesselChoice ?? "auto",
+          use_full_tolerance: true,
           case: {
             sources: {},
             cargo_mt: cargo,
-            stowage_factor_m3_mt: stowageFactor,
+            tolerance_percent: get("tolerance_percent"),
+            formula_version: caseData.formula_version,
+            commodity: caseData.commodity,
+            ...(!isGas && { stowage_factor_m3_mt: stowageFactor }),
             ports: Object.fromEntries(
               ["load", "discharge"].map((side) => [
                 side,
@@ -167,7 +201,7 @@ export function App() {
               ])
             ),
             profiles: Object.fromEntries(
-              ["Handysize", "Supramax"].map((family) => [
+              Object.keys(caseData.profiles).map((family) => [
                 family,
                 Object.fromEntries(
                   capacityFields.map((field) => [
@@ -180,6 +214,10 @@ export function App() {
           }
         })
       : undefined;
+  const screen = vesselPreview?.input === capacityInput ? vesselPreview?.screen : undefined;
+  const screening = capacityInput != null && vesselPreview?.input !== capacityInput;
+  const cannotFit = screen?.selection_basis != null ? screen.selection_basis !== "full_tolerance"
+    : screen?.status === "CAPACITY_FAIL" || screen?.status === "COMPATIBILITY_FAIL";
   useEffect(() => {
     if (!capacityInput) return;
     let current = true;
@@ -215,6 +253,10 @@ export function App() {
 
   function edit(path: string, value: unknown) {
     setEdits((prev) => ({ ...prev, [path]: value }));
+    if (path === "cargo_mt" || path === "tolerance_percent" || path === "stowage_factor_m3_mt" ||
+        path.endsWith(".draft_limit_m") ||
+        (path.startsWith("profiles.") && capacityFields.some(field => path.endsWith(`.${field}`))))
+      setVesselChoice(undefined);
     setResult(undefined);
     setMarketChanged(false);
   }
@@ -226,6 +268,16 @@ export function App() {
         (value, key) => (value != null ? (value as Fields)[key] : undefined),
         caseData
       );
+  }
+  async function changeCommodity(commodity: string) {
+    if (!caseData || commodity === caseData.commodity) return;
+    await run("Memperbarui komoditas…", async () => {
+      const next = await request<{ case: Case }>("/cases/commodity", {
+        case: caseData, edits: { ...edits, commodity }
+      });
+      reset(next.case);
+      setVesselPreview(undefined);
+    });
   }
   async function changePort(side: "load" | "discharge", port: Port) {
     if (!caseData) return;
@@ -241,13 +293,16 @@ export function App() {
   }
   function applyResult(response: Evaluation) {
     if (!activeEntry) return;
+    const id = response.forked ? response.case.case_id : activeEntry;
+    if (response.forked) navigate(id);
     setCase(response.case);
     setEdits({});
+    setVesselChoice(response.result.vessel_selection === "requested" ? response.result.vessel_class : undefined);
     setResult(response);
     setMarketChanged(false);
     setHistoryError("");
     try {
-      storeCalculation(response, activeEntry, currentEntry);
+      storeCalculation(response, id, response.forked ? undefined : currentEntry);
       setHistory(readHistory());
     } catch {
       setHistoryError(
@@ -261,10 +316,20 @@ export function App() {
       const response = await request<Evaluation>("/evaluate", {
         case: caseData,
         edits,
-        vessel_class: vesselClass ?? "auto"
+        vessel_class: vesselClass ?? vesselChoice ?? "auto",
+        use_full_tolerance: true,
+        use_current_profiles: vesselClass !== undefined
       });
       applyResult(response);
       if (!vesselClass) scrollToResult();
+    });
+  }
+  async function upgradeAmmonia() {
+    if (!caseData) return;
+    await run("Menyalin kasus amonia…", async () => {
+      const response = await request<{ case: Case }>("/cases/upgrade-ammonia", { case: caseData, edits });
+      reset(response.case);
+      navigate(response.case.case_id);
     });
   }
   async function saveCaseName(value: string) {
@@ -302,10 +367,12 @@ export function App() {
   }
   function openHistory(entry: HistoryEntry) {
     const draft = readDraft(entry.id);
-    reset(draft?.case ?? entry.evaluation.case, draft?.edits);
+    const saved = entry.evaluation.result;
+    const savedChoice = saved.vessel_selection === "requested" ? saved.vessel_class : undefined;
+    const data = draft?.case ?? entry.evaluation.case;
+    reset(data, draft?.edits, draft ? draft.vesselChoice : (savedChoice ?? data.vessel_choice));
     navigate(entry.id);
     setError("");
-    setFallback(false);
     setMarketChanged(Boolean(draft?.marketChanged));
     if (draft?.resultVisible !== false && entry.evaluation.result.vessel_class) {
       setResult(entry.evaluation);
@@ -320,7 +387,6 @@ export function App() {
       if (activeEntry === entry.id) {
         reset(undefined);
         navigate(undefined, true);
-        setFallback(false);
       }
     } catch {
       setHistoryError("Kasus gagal dihapus dari riwayat browser.");
@@ -346,7 +412,7 @@ export function App() {
     await run("Menyiapkan paket…", async () => {
       const payload = await request<CasePackage>("/cases/export", {
         case: data,
-        edits: changes
+        edits: { ...changes, vessel_choice: vesselChoice ?? null }
       });
       download(
         JSON.stringify(payload, null, 2),
@@ -395,9 +461,8 @@ export function App() {
                     const response = await request<{ case: Case }>(
                       "/cases/import", undefined, file
                     );
-                    reset(response.case);
+                    reset(response.case, {}, response.case.vessel_choice);
                     navigate("fd_" + crypto.randomUUID().replaceAll("-", ""));
-                    setFallback(false);
                   });
                 event.target.value = "";
               }}
@@ -418,7 +483,7 @@ export function App() {
         <CaseHistory
           entries={history}
           active={activeEntry}
-          activeCase={caseData && { ...caseData, cargo_mt: cargo, commodity: get("commodity") }}
+          activeCase={caseData && { ...caseData, cargo_mt: cargo }}
           activeIsDraft={!result}
           commodities={catalog?.commodities}
           disabled={Boolean(busy)}
@@ -452,12 +517,6 @@ export function App() {
               {historyError}
             </p>
           )}
-          {fallback && (
-            <p className="mt-2 mb-3.5 rounded-md bg-pilog-notice px-3.5 py-2.5">
-              Tarif TC Fearnpulse belum berhasil diperbarui. Lihat data dan
-              tanggal sumber yang tersedia di Commercial Brief.
-            </p>
-          )}
           {marketChanged && (
             <p className="mt-2 mb-3.5 rounded-md bg-pilog-notice px-3.5 py-2.5">
               Tarif pasar berubah. Hitung ulang freight untuk memperbarui brief.
@@ -465,12 +524,27 @@ export function App() {
           )}
           {catalog && caseData && (
             <>
+              {isGas && !currentGas && <div className="mb-3 flex flex-wrap items-center gap-3">
+                <p className="text-sm text-pilog-muted">Kasus amonia historis memakai asumsi yang tersimpan.</p>
+                <Button variant="outline" disabled={Boolean(busy)} onClick={() => void upgradeAmmonia()}>
+                  Salin ke model amonia baru
+                </Button>
+              </div>}
+              {needsAmmoniaDefaults(caseData, edits) && (
+                <div className="mb-3 flex flex-wrap items-center gap-3">
+                  <p className="text-sm text-pilog-muted">Ada input amonia yang masih kosong.</p>
+                  <Button variant="outline" disabled={Boolean(busy)} onClick={() => void upgradeAmmonia()}>
+                    Salin dengan default amonia
+                  </Button>
+                </div>
+              )}
               <fieldset className="min-w-0" disabled={Boolean(busy)}>
                 <Voyage
                   caseData={caseData}
                   catalog={catalog}
                   get={get}
                   edit={edit}
+                  changeCommodity={(value) => void changeCommodity(value)}
                   changePort={(side, port) => void changePort(side, port)}
                 />
                 <Hire
@@ -478,18 +552,17 @@ export function App() {
                   get={get}
                   edit={edit}
                   edits={edits}
-                  family={vesselPreview?.screen?.vessel_class ?? "Handysize"}
-                  screen={
-                    vesselPreview?.input === capacityInput
-                      ? vesselPreview?.screen
-                      : undefined
+                  family={
+                    vesselChoice ?? screen?.vessel_class
+                    ?? Object.keys(caseData.profiles)[0] as VesselClass
                   }
+                  screen={screen}
                 />
                 <div className="mt-0.5 mb-[18px] flex justify-end">
                   <Button
                     size="lg"
                     className="w-full sm:w-auto"
-                    disabled={!cargoReady || !stowageReady}
+                    disabled={!cargoReady || !stowageReady || screening || cannotFit}
                     onClick={() => void evaluate()}
                   >
                     Hitung Freight
@@ -507,7 +580,6 @@ export function App() {
                 busy={Boolean(busy)}
                 changeVessel={(family) => void evaluate(family)}
               />
-              <MarketContext market={result.market} />
               {catalog && (
                 <SpreadMatrix
                   key={`${activeEntry ?? result.case.case_id}.${result.result.vessel_class}`}

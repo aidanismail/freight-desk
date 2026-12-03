@@ -1,8 +1,8 @@
 import type { Case, Catalog, Fields, Port } from "../../api/client";
 import { Plus, Trash2 } from "lucide-react";
-import { Input, PortPicker, SearchPicker, Select } from "../../components/fields";
+import { Input, PortPicker, Select } from "../../components/fields";
 import { Button } from "../../components/ui/button";
-import { Calendar } from "./calendar";
+import { PortOperationFields, portTimeBasis } from "./port-operation-fields";
 
 export type Edit = (path: string, value: unknown) => void;
 
@@ -19,22 +19,27 @@ export function Voyage({
   catalog,
   get,
   edit,
-  changePort
+  changePort,
+  changeCommodity
 }: {
   caseData: Case;
   catalog: Catalog;
   get: (path: string) => unknown;
   edit: Edit;
+  changeCommodity: (commodity: string) => void;
   changePort: (side: "load" | "discharge", newPort: Port) => void;
 }) {
-  const field = (path: string, title: string, optional = false) => (
+  const isGas = caseData.commodity === "ammonia";
+  const currentGas = isGas && caseData.formula_version === "FD.5";
+  const field = (path: string, title: string, optional = false, emptyValue: string | null = null) => (
     <Input
       key={path}
       label={title}
       value={get(path)}
       type="number"
       optional={optional}
-      change={(value) => edit(path, value === "" ? null : value)}
+      required={!optional}
+      change={(value) => edit(path, value === "" ? emptyValue : value)}
     />
   );
   const options = portOptions(catalog.ports);
@@ -42,10 +47,9 @@ export function Voyage({
     options[portKey(casePort(caseData, side))] = casePort(caseData, side).join(
       ", "
     );
-  const terms = Object.fromEntries(
-    Object.entries(catalog.terms).map(([key, term]) => [key, term.label ?? key])
-  );
-  const usesCalendar = ["load", "discharge"].some((side) => get(`ports.${side}.time_basis`) === "calendar");
+  const usesCalendar = ["load", "discharge"].some((side) =>
+    get(`ports.${side}.transfer_method`) !== "fixed_days" &&
+    portTimeBasis(key => get(`ports.${side}.${key}`)) === "calendar");
   const start = String(get("start_at") ?? "");
   const startUtc = /(?:Z|[+-]\d{2}:\d{2})$/.test(start) && Number.isFinite(Date.parse(start))
     ? new Date(start).toISOString().slice(0, 16)
@@ -61,10 +65,12 @@ export function Voyage({
     <>
       <section className="workspace-section">
         <h2 className="font-black">Rute dan Muatan</h2>
-        <div className="mb-3 grid grid-cols-1 gap-3.5 min-[681px]:grid-cols-2 [&>*]:min-w-0">
+        <p className="mb-3 text-xs text-pilog-muted"><span className="text-pilog-danger">*</span> Wajib diisi</p>
+        <div className="form-grid mb-3 grid grid-cols-1 gap-3.5 min-[681px]:grid-cols-2 [&>*]:min-w-0">
           {(["load", "discharge"] as const).map((side) => (
             <PortPicker
               key={side}
+              required
               label={side === "load" ? "Pelabuhan muat" : "Pelabuhan bongkar"}
               options={options}
               value={portKey(casePort(caseData, side))}
@@ -72,19 +78,27 @@ export function Voyage({
             />
           ))}
         </div>
-        <div className="mb-3.5 grid grid-cols-1 gap-3.5 min-[480px]:grid-cols-2 lg:grid-cols-4">
+        <div className="form-grid mb-3.5 grid grid-cols-1 gap-3.5 min-[480px]:grid-cols-2 lg:grid-cols-4">
           <Select
             label="Komoditas"
+            required
             options={catalog.commodities}
             value={String(get("commodity"))}
-            change={(value) => edit("commodity", value)}
+            change={changeCommodity}
           />
-          <Input label="Muatan nominal (MT)" type="grouped-integer" value={get("cargo_mt")}
+          <Input label="Muatan nominal (MT)" type={currentGas ? "number" : "grouped-integer"} value={get("cargo_mt")} required
             change={(value) => edit("cargo_mt", value || null)} />
-          {field("stowage_factor_m3_mt", "Stowage factor (m³/MT)")}
+          {currentGas ? <Input label="Densitas NH₃ (MT/m³)" type="number"
+            value={get("gas.density_mt_m3")} disabled change={() => undefined} /> :
+          <Input label="Stowage factor (m³/MT)" type="number"
+            required={!isGas}
+            value={isGas ? null : get("stowage_factor_m3_mt")}
+            disabled={isGas}
+            placeholder={isGas ? "Tidak berlaku" : undefined}
+            change={(value) => edit("stowage_factor_m3_mt", value || null)} />}
           {field("tolerance_percent", "Toleransi muatan (%)")}
         </div>
-        <div className="grid grid-cols-1 gap-3.5 min-[480px]:grid-cols-2">
+        <div className="form-grid grid grid-cols-1 gap-3.5 min-[480px]:grid-cols-2">
           {field("distance_nm", "Jarak laut (NM)")}
           {field("selling_freight_usd_mt", "Tarif jual freight (USD/MT)", true)}
         </div>
@@ -96,51 +110,22 @@ export function Voyage({
       </section>
       <section className="workspace-section">
         <h2 className="font-black">Operasi Pelabuhan</h2>
+        {currentGas && (["load", "discharge"] as const).some(side =>
+          ["transfer_value", "port_da_usd"].some(key =>
+            caseData.sources[`ports.${side}.${key}`]?.status === "default_assumption"
+          )
+        ) && <p className="mb-3 text-sm text-pilog-muted">Nilai awal untuk estimasi. Sesuaikan dengan data terminal.</p>}
         <div className="mb-3 grid grid-cols-1 gap-3.5 min-[681px]:grid-cols-2 [&>*]:min-w-0">
           {(["load", "discharge"] as const).map((side) => {
             const path = `ports.${side}`;
-            const calendar = get(`${path}.calendar`) as Fields;
             return (
               <div
                 key={side}
                 className="rounded-lg border border-pilog-line bg-pilog-canvas/45 p-3.5 sm:p-4"
               >
                 <h3>{side === "load" ? "Pemuatan" : "Pembongkaran"}</h3>
-                <div className="grid grid-cols-1 gap-3.5 min-[420px]:grid-cols-2 [&>*]:min-w-0">
-                  {field(`${path}.rate_mt_day`, side === "load" ? "Kapasitas muat harian (MT/hari)" : "Kapasitas bongkar harian (MT/hari)")}
-                  {field(`${path}.port_da_usd`, "Biaya pelabuhan (USD)")}
-                  <SearchPicker
-                    label="Laytime terms"
-                    options={terms}
-                    value={String(get(`${path}.terms`))}
-                    change={(value) => edit(`${path}.terms`, value)}
-                    placeholder="Pilih laytime terms"
-                    search="Cari kode laytime terms"
-                    empty="Terms tidak ditemukan."
-                  />
-                  <Select
-                    label="Hitung waktu berdasarkan"
-                    options={{
-                      factor: "Laytime terms",
-                      calendar: "Kalender operasi"
-                    }}
-                    value={String(get(`${path}.time_basis`))}
-                    change={(value) => edit(`${path}.time_basis`, value)}
-                  />
-                  {field(`${path}.time_margin_percent`, "Margin waktu (%)")}
-                  {field(`${path}.draft_limit_m`, "Batas draft (m)")}
-                  {field(`${path}.waiting_days`, "Waktu tunggu (hari)")}
-                  {field(`${path}.allowance_days`, "Waktu tambahan (hari)")}
-                  {get(`${path}.time_basis`) === "calendar" && (
-                    <Calendar
-                      value={calendar}
-                      defaults={
-                        catalog.work_windows[String(get(`${path}.terms`))]
-                      }
-                      change={(value) => edit(`${path}.calendar`, value)}
-                    />
-                  )}
-                </div>
+                <PortOperationFields side={side} gas={currentGas} catalog={catalog}
+                  get={key => get(`${path}.${key}`)} edit={(key, value) => edit(`${path}.${key}`, value)} />
               </div>
             );
           })}
@@ -148,6 +133,7 @@ export function Voyage({
         {usesCalendar && (
           <div className="max-w-xs">
             <Input label="Awal jadwal di pelabuhan muat (UTC)" type="datetime-local"
+              required
               value={startUtc}
               change={(value) => edit("start_at", value)} />
           </div>
@@ -155,10 +141,10 @@ export function Voyage({
       </section>
       <section className="workspace-section">
         <h2 className="font-black">Bunker dan Biaya Tambahan</h2>
-        <div className="mb-3 grid grid-cols-1 gap-3.5 min-[681px]:grid-cols-[repeat(auto-fit,minmax(190px,1fr))] [&>*]:min-w-0">
+        <div className="form-grid mb-3 grid grid-cols-1 gap-3.5 min-[681px]:grid-cols-[repeat(auto-fit,minmax(190px,1fr))] [&>*]:min-w-0">
           {field("fuel.VLSFO.value", "Harga VLSFO (USD/MT)")}
           {field("fuel.LSMGO.value", "Harga LSMGO (USD/MT)")}
-          {field("bunker_delay_days", "Waktu tambahan untuk bunkering (hari)")}
+          {field("bunker_delay_days", "Waktu tambahan untuk bunkering (hari)", true, "0")}
         </div>
         {marketFuel?.snapshot_status === "unavailable" ? (
           <p className="mb-3 text-sm text-pilog-muted">
@@ -176,35 +162,23 @@ export function Voyage({
         )}
         <details>
           <summary>Biaya tambahan</summary>
-          {((get("other_costs") ?? []) as Fields[]).map((line, index, rows) => (
-            <div
+          {((get("other_costs") ?? []) as Fields[]).map((line, index, rows) => {
+            const updateCost = (key: string, value: unknown) =>
+              edit("other_costs", rows.map((row, i) => i === index ? { ...row, [key]: value } : row));
+            return <div key={String(line.id ?? index)}
               className="mb-3 grid grid-cols-[minmax(0,1fr)_minmax(0,0.6fr)_auto] items-end gap-2 sm:gap-3"
-              key={String(line.id ?? index)}
             >
               <Input
                 label="Nama biaya"
                 value={line.label}
-                change={(label) =>
-                  edit(
-                    "other_costs",
-                    rows.map((row, i) =>
-                      i === index ? { ...row, label } : row
-                    )
-                  )
-                }
+                change={(label) => updateCost("label", label)}
               />
               <Input
                 label="Jumlah (USD)"
+                required
                 type="number"
                 value={line.amount}
-                change={(amount) =>
-                  edit(
-                    "other_costs",
-                    rows.map((row, i) =>
-                      i === index ? { ...row, amount } : row
-                    )
-                  )
-                }
+                change={(amount) => updateCost("amount", amount)}
               />
               <Button
                 variant="danger"
@@ -221,8 +195,8 @@ export function Voyage({
               >
                 <Trash2 aria-hidden />
               </Button>
-            </div>
-          ))}
+            </div>;
+          })}
           <Button
             variant="outline"
             size="sm"
