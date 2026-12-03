@@ -11,7 +11,7 @@ function RequiredMark() {
   return <span aria-hidden="true" className="ml-1 text-pilog-danger before:content-['*']" />;
 }
 
-export function Input({ label, value, change, type = "text", optional, required, disabled, placeholder, description }: {
+export function Input({ label, value, change, type = "text", optional, required, disabled, placeholder, description, exactPrecision }: {
   label: string;
   value: unknown;
   change: (value: string) => void;
@@ -21,6 +21,7 @@ export function Input({ label, value, change, type = "text", optional, required,
   disabled?: boolean;
   placeholder?: string;
   description?: string;
+  exactPrecision?: boolean;
 }) {
   const id = useId();
   const [editing, setEditing] = useState(false);
@@ -30,7 +31,7 @@ export function Input({ label, value, change, type = "text", optional, required,
   const raw = typeof value === "string" || typeof value === "number" ? value : "";
   const decimals = inputPrecision[label] ?? 2;
   const displayed = numeric && editing ? numericDraft
-    : numeric && raw !== "" ? fmt(raw, decimals)
+    : numeric && raw !== "" ? exactPrecision ? String(raw).replace(".", ",") : fmt(raw, decimals)
     : raw;
   return (
     <div className="form-field grid min-w-0 content-start gap-1.5">

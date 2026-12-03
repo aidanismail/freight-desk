@@ -5,13 +5,10 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pilog_cfr_dss.calculations.port_time import DAY, advance, calendar_duration, seconds
 from pilog_cfr_dss.calculations.voyage_days import sea_days
-from pilog_cfr_dss.models.freight_desk import GAS_DENSITY_MT_M3, TERMS
+from pilog_cfr_dss.models.freight_desk import GRADES, TERMS
 from pilog_cfr_dss.validation.numbers import number, timestamp
 
 ZERO = Decimal(0)
-GRADES = ("VLSFO", "LSMGO")
-PORT_MODES = ("idle", "load", "discharge", "bunker")
-VOYAGE_SCOPES = ("round_trip", "positioning_laden", "laden_only", "positioning_and_return")
 TRANSFER_METHODS = ("mt_day", "mt_hour", "m3_hour", "fixed_days")
 COMPATIBILITY = ("unverified", "verified", "incompatible")
 
@@ -31,10 +28,7 @@ def optional_amount(fields, key, *, greater_than_zero=False):
 
 
 def gas_density(case):
-    density = positive(case["gas"]["density_mt_m3"], "density_mt_m3")
-    if density != Decimal(GAS_DENSITY_MT_M3):
-        raise ValueError("INVALID_AMMONIA_DENSITY")
-    return density
+    return positive(case["gas"].get("density_mt_m3"), "density_mt_m3")
 
 
 def has_date(value):
@@ -172,9 +166,8 @@ def transfer_days(port, quantity, density, start, *, segments=None):
 
 
 def fuel_rates(profile, mode):
-    if mode in ("laden", "ballast"):
-        prefix = "sea" if mode == "laden" else "ballast"
-        return tuple(number(profile.get(prefix + "_" + grade.lower() + "_mt_day"), prefix + " " + grade, ZERO)
+    if mode == "laden":
+        return tuple(number(profile.get("sea_" + grade.lower() + "_mt_day"), "sea " + grade, ZERO)
                      for grade in GRADES)
     basis = profile.get("port_fuel_basis") or "inclusive"
     if basis == "inclusive":
@@ -188,11 +181,8 @@ def fuel_rates(profile, mode):
 
 
 def voyage_activities(case, profile, quantity, start, costs):
-    """Construct the chronological charter scope; the shared ledger prices each activity."""
+    """Construct one voyage from loading to discharge."""
     gas = case["gas"]
-    scope = gas.get("voyage_scope")
-    if scope not in VOYAGE_SCOPES:
-        raise ValueError("INVALID_VOYAGE_BASIS")
     activities = []
     dates, times, legs = {}, {}, {}
     elapsed = ZERO
@@ -219,19 +209,6 @@ def voyage_activities(case, profile, quantity, start, costs):
             record.update(terminal_side=side, start_local=begin.astimezone(zone).isoformat(),
                           end_local=end.astimezone(zone).isoformat(), timezone=zone_name)
         activities.append(record)
-
-    def sea(code, title, distance, mode):
-        route = gas[code]
-        speed_key = "speed_knots" if mode == "laden" else "ballast_speed_knots"
-        supplied_speed = route.get("speed_knots")
-        speed = positive(profile.get(speed_key) if supplied_speed is None else supplied_speed, code + ".speed_knots")
-        nm = positive(distance, code + ".distance_nm")
-        margin = number(route["sea_margin_percent"], code + ".sea_margin_percent", ZERO)
-        base = sea_days(nm, speed)
-        days = base * (1 + margin / 100)
-        legs[code] = {"distance_nm": nm, "speed_knots": speed, "sea_margin_percent": margin,
-                      "base_days": base, "days": days, "distance_basis": route.get("distance_basis")}
-        add(code, title, days, mode)
 
     def operate(side, title):
         port = case["ports"][side]
@@ -281,7 +258,7 @@ def voyage_activities(case, profile, quantity, start, costs):
         if days and stage not in ("before_load", "before_laden", "after_laden", "after_discharge"):
             raise ValueError("GAS_ACTIVITY_STAGE_REQUIRED")
         mode = item.get("fuel_mode") or "idle"
-        if mode not in ("idle", "laden", "ballast"):
+        if mode not in ("idle", "laden"):
             raise ValueError("INVALID_GAS_ACTIVITY_FUEL_MODE")
         extras.setdefault(stage, []).append((item, amount, days, mode))
 
@@ -292,25 +269,26 @@ def voyage_activities(case, profile, quantity, start, costs):
 
     if gas.get("bunker_stage") not in ("before_laden", "after_laden", "after_discharge"):
         raise ValueError("INVALID_BUNKERING_STAGE")
-    if scope in ("positioning_laden", "positioning_and_return"):
-        sea("positioning", "Ballast menuju pelabuhan muat", gas["positioning"].get("distance_nm"), "ballast")
     other("before_load")
     operate("load", "Muat")
     bunker("before_laden")
     other("before_laden")
-    sea("laden", "Laut bermuatan", case.get("distance_nm"), "laden")
+    route = gas["laden"]
+    supplied_speed = route.get("speed_knots")
+    speed = positive(profile.get("speed_knots") if supplied_speed is None else supplied_speed, "laden.speed_knots")
+    nm = positive(case.get("distance_nm"), "laden.distance_nm")
+    margin = number(route["sea_margin_percent"], "laden.sea_margin_percent", ZERO)
+    base_days = sea_days(nm, speed)
+    days = base_days * (1 + margin / 100)
+    legs["laden"] = {"distance_nm": nm, "speed_knots": speed, "sea_margin_percent": margin,
+                     "base_days": base_days, "days": days, "distance_basis": "route"}
+    add("laden", "Laut bermuatan", days, "laden")
     dates["laden_arrival"] = advance(start, elapsed).isoformat()
     bunker("after_laden")
     other("after_laden")
     operate("discharge", "Bongkar")
     bunker("after_discharge")
     other("after_discharge")
-    if scope in ("round_trip", "positioning_and_return"):
-        route = gas["return"]
-        if route.get("distance_basis") not in ("same_as_laden", "independent"):
-            raise ValueError("INVALID_BALLAST_DISTANCE_BASIS")
-        distance = case.get("distance_nm") if route["distance_basis"] == "same_as_laden" else route.get("distance_nm")
-        sea("return", "Ballast kembali", distance, "ballast")
     other("charter_end")
     dates.update(charter_start=start.isoformat(), charter_end=advance(start, elapsed).isoformat())
     return activities, dates, times, legs

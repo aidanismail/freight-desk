@@ -47,12 +47,15 @@ export type Row = {
   error?: string;
   cargo_mt: string;
   days?: string;
+  sea_days?: string;
+  port_times?: Record<"load" | "discharge", { operation_days: string }>;
   total_usd?: string;
   freight_usd_mt?: string;
   payable_mt?: string;
   voyage_scope?: string;
-  legs?: Record<string, { days: string; distance_nm: string; distance_basis?: string }>;
+  legs?: Record<string, { days: string; distance_nm: string; distance_basis?: string; speed_knots?: string }>;
   minimum_offer_usd_mt?: string;
+  hire_rate_usd_day?: string;
   hire_usd?: string;
   bunker_usd?: string;
   vlsfo_mt?: string;

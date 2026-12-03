@@ -20,7 +20,6 @@ export const inputPrecision: Record<string, number> = {
   "Ultramax (USD/hari)": 0,
   "SR (USD/hari)": 0,
   "Handy SR (USD/hari)": 0,
-  "Kecepatan ballast (knot)": 2,
   "Tarif sewa kedua kelas (USD/hari)": 0,
   "DWT (MT)": 0,
   "Volume palka (m³)": 0,

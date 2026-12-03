@@ -33,7 +33,7 @@ class FreightApiTests(TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()["case"]
 
-    def test_legacy_fd4_ammonia_uses_98_percent_tanks_and_costs_a_return_leg(self):
+    def test_legacy_fd4_ammonia_recalculates_as_a_one_way_case(self):
         case = normalize_inputs(self.market_case())
         profiles, sources, reference = gas_profiles(ROOT)
         ammonia = {**case, "commodity": "ammonia", "cargo_mt": "3000", "profiles": profiles,
@@ -63,9 +63,9 @@ class FreightApiTests(TestCase):
         nominal = result.json()["result"]["classes"]["SR"]["nominal"]
         self.assertTrue(nominal["feasible"])
         self.assertEqual(nominal["capacity"]["limit_mt"], "3778.073")
-        self.assertIn("Volume tangki (98%)", result.json()["brief"])
-        legs = {row["activity"]: row for row in nominal["ledger"]}
-        self.assertEqual(legs["Laut ballast"]["days"], legs["Laut bermuatan"]["days"])
+        self.assertIn("Satu arah (PoL → PoD)", result.json()["brief"])
+        self.assertTrue(result.json()["forked"])
+        self.assertEqual(set(nominal["legs"]), {"laden"})
         restored = self.client.post("/api/v1/cases/commodity", json={
             "case": {**ammonia, "sf_unit": case["sf_unit"], "stowage_factor_m3_mt": case["stowage_factor_m3_mt"]},
             "edits": {"commodity": "urea_granular"},

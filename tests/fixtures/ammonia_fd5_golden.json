@@ -1,5 +1,5 @@
 {
-  "description": "Synthetic SR example from section 8 of AMMONIA_FREIGHT_ENGINE_HANDOVER.md",
+  "description": "Synthetic SR freight estimate from loading to discharge",
   "edits": {
     "cargo_mt": "3000",
     "tolerance_percent": "0",
@@ -9,9 +9,6 @@
     "bunker_delay_days": "0.5",
     "fuel.VLSFO.value": "500",
     "fuel.LSMGO.value": "750",
-    "gas.return.distance_basis": "independent",
-    "gas.return.distance_nm": "1440",
-    "gas.scope_reference": "Synthetic round-voyage fixture",
     "ports.load.transfer_method": "mt_day",
     "ports.load.time_margin_percent": "0",
     "ports.load.transfer_value": "3000",
@@ -25,11 +22,8 @@
     "profiles.SR.tank_m3": "5657.730",
     "profiles.SR.ammonia_cargo_limit_mt": "3778.073",
     "profiles.SR.speed_knots": "14.5",
-    "profiles.SR.ballast_speed_knots": "12",
     "profiles.SR.sea_vlsfo_mt_day": "14",
     "profiles.SR.sea_lsmgo_mt_day": "3",
-    "profiles.SR.ballast_vlsfo_mt_day": "12",
-    "profiles.SR.ballast_lsmgo_mt_day": "2",
     "profiles.SR.port_fuel_basis": "inclusive",
     "profiles.SR.port_vlsfo_mt_day": "0",
     "profiles.SR.port_lsmgo_mt_day": "6",
@@ -39,15 +33,15 @@
     "other_costs": [{"id": "fixture-cost", "label": "Synthetic expense", "amount": "5000", "unit": "USD"}]
   },
   "expected": {
-    "vlsfo_mt": "117.9310344828",
-    "lsmgo_mt": "43.4137931034",
-    "days": "12.6379310345",
-    "bunker_usd": "91525.86",
-    "hire_usd": "202206.90",
-    "voyage_expenses_usd": "136525.86",
-    "total_usd": "338732.76",
-    "freight_usd_mt": "112.9109195402",
-    "minimum_offer_usd_mt": "112.92",
-    "surplus_usd": "21267.24"
+    "vlsfo_mt": "57.9310344828",
+    "lsmgo_mt": "33.4137931034",
+    "days": "7.6379310345",
+    "bunker_usd": "54025.86",
+    "hire_usd": "122206.90",
+    "voyage_expenses_usd": "99025.86",
+    "total_usd": "221232.76",
+    "freight_usd_mt": "73.7442528736",
+    "minimum_offer_usd_mt": "73.75",
+    "surplus_usd": "138767.24"
   }
 }

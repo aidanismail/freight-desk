@@ -10,8 +10,8 @@ from pilog_cfr_dss.calculations.costs import daily_cost_usd
 from pilog_cfr_dss.calculations.fuel import fuel_cost_usd, sea_fuel_mt
 from pilog_cfr_dss.calculations.port_time import advance, port_duration
 from pilog_cfr_dss.models.freight_desk import (
-    AMMONIA, AMMONIA_DENSITY_MT_M3, CLASS_HIRE_FORMULAS, COMMODITIES, GAS_FORMULA,
-    FULL_TOLERANCE_SELECTION, GAS_FILL_FRACTION, GAS_FORMULAS, SCHEMA, is_current_gas,
+    AMMONIA, AMMONIA_DENSITY_MT_M3, AMMONIA_VOYAGE_SCOPE, CLASS_HIRE_FORMULAS, COMMODITIES, GAS_FORMULA,
+    FULL_TOLERANCE_SELECTION, GAS_FILL_FRACTION, GAS_FORMULAS, GRADES, SCHEMA, is_current_gas,
     supports_full_tolerance_selection, terms_catalog, vessel_families,
 )
 from pilog_cfr_dss.validation.numbers import number, timestamp
@@ -174,19 +174,12 @@ def _scenario(case, family, profile, quantity, prices):
                          number(profile["sea_vlsfo_mt_day"], "sea_vlsfo_mt_day", ZERO),
                          number(profile["sea_lsmgo_mt_day"], "sea_lsmgo_mt_day", ZERO), prices))
     delay = number(case["bunker_delay_days"], "bunker_delay_days", ZERO)
-    return_days = ZERO
-    if case["commodity"] == AMMONIA:
-        return_days = sea_days(number(case["distance_nm"], "distance_nm"),
-                               number(profile["ballast_speed_knots"], "kecepatan ballast"))
-        ledger.append(_activity("Laut ballast", return_days, hire,
-                                number(profile["ballast_vlsfo_mt_day"], "VLSFO ballast", ZERO),
-                                number(profile["ballast_lsmgo_mt_day"], "LSMGO ballast", ZERO), prices))
     if delay:
         ledger.append(_activity("Bunker delay", delay, hire, port_v, port_m, prices))
     extra = other_cost(case)
     if extra:
         ledger.append(_activity("Biaya lain", ZERO, hire, ZERO, ZERO, prices, extra=extra))
-    return summarize(result, ledger, quantity, case, hire, sea + return_days, dates, port_times, extra)
+    return summarize(result, ledger, quantity, case, hire, sea, dates, port_times, extra)
 
 
 def other_cost_lines(case):
@@ -258,7 +251,7 @@ def gas_scenario(case, family, quantity):
         hire = gas_hire(case, family)
         costs = list(other_cost_lines(case))
         activities, dates, port_times, legs = voyage_activities(case, profile, quantity, gas_start(case), costs)
-        prices = {key: number(case["fuel"][key].get("value"), key, ZERO) for key in ("VLSFO", "LSMGO")}
+        prices = {key: number(case["fuel"][key].get("value"), key, ZERO) for key in GRADES}
         ledger = []
         for item in activities:
             line = _activity(item["name"], item["days"], hire, *item["rates"], prices,
@@ -270,22 +263,20 @@ def gas_scenario(case, family, quantity):
         gas = case["gas"]
         payable = optional_mass(gas, "payable_mt", quantity, case)
         delivered = optional_mass(gas, "delivered_mt", quantity, case)
-        unverified_operations = ([] if gas.get("scope_reference") else ["VOYAGE_SCOPE"])
-        unverified_operations += [side for side in ("load", "discharge")
-                                  if not case["ports"][side].get("terminal_reference")]
+        unverified_operations = [side for side in ("load", "discharge")
+                                 if not case["ports"][side].get("terminal_reference")]
         if not str(profile.get("hire_source") or "").strip() or not has_date(profile.get("hire_observed_on")):
             unverified_operations.append("HIRE_QUOTATION")
         elif case["sources"].get(f"profiles.{family}.hire_usd_day", {}).get("status") == "gas_market_proxy":
             unverified_operations.append("HIRE_MARKET_PROXY")
         result.update(feasible=True, payable_mt=payable, delivered_mt=delivered, legs=legs,
-                      voyage_scope=gas["voyage_scope"], payable_basis=gas["payable_basis"],
+                      voyage_scope=AMMONIA_VOYAGE_SCOPE, payable_basis=gas["payable_basis"],
                       unverified_operations=unverified_operations,
                       vlsfo_mt=sum((row["vlsfo_mt"] for row in ledger), ZERO),
                       lsmgo_mt=sum((row["lsmgo_mt"] for row in ledger), ZERO),
                       laden_days=legs["laden"]["days"],
-                      ballast_days=sum((entry["days"] for key, entry in legs.items() if key != "laden"), ZERO),
                       status="PROVISIONAL" if unverified_operations else cap["status"])
-        sea = sum((item["days"] for item in legs.values()), ZERO)
+        sea = legs["laden"]["days"]
         return summarize(result, ledger, payable, case, hire, sea, dates, port_times, extra)
     except (ValueError, KeyError, TypeError, OverflowError) as error:
         return {**result, "feasible": False, "status": "INPUT_ERROR", "error": str(error)}
@@ -329,7 +320,7 @@ def validate_case_structure(case):
             or not all(isinstance(port, dict) for port in case["ports"].values())
             or not isinstance(case.get("profiles"), dict) or not isinstance(case.get("fuel"), dict)
             or not all(isinstance(profile, dict) for profile in case["profiles"].values())
-            or not all(isinstance(case["fuel"].get(grade), dict) for grade in ("VLSFO", "LSMGO"))
+            or not all(isinstance(case["fuel"].get(grade), dict) for grade in GRADES)
             or not isinstance(case.get("other_costs"), list)):
         raise ValueError("INVALID_CASE_STRUCTURE")
     if case.get("schema") != SCHEMA:
@@ -368,7 +359,7 @@ def validate_case_structure(case):
             raise ValueError("FD1_MARGIN_NOT_SUPPORTED")
     if is_current_gas(case):
         if (not isinstance(case.get("gas"), dict) or
-                not all(isinstance(case["gas"].get(leg), dict) for leg in ("laden", "positioning", "return")) or
+                not isinstance(case["gas"].get("laden"), dict) or
                 not all(isinstance(port.get("calendar"), dict) for port in case["ports"].values()) or
                 not all(isinstance(profile.get("port_fuel_modes"), dict) and
                         all(isinstance(rates, dict) for rates in profile["port_fuel_modes"].values())
@@ -397,7 +388,7 @@ def calculate(case, *, vessel_class=None):
     with localcontext() as context:
         context.prec = 40
         qs = quantities(case["cargo_mt"], case["tolerance_percent"])
-        prices = {key: number(case["fuel"][key]["value"], key, ZERO) for key in ("VLSFO", "LSMGO")}
+        prices = {key: number(case["fuel"][key]["value"], key, ZERO) for key in GRADES}
         screen = screen_vessel(case, qs) if vessel_class == "auto" else None
         selected = screen["vessel_class"] if screen else vessel_class
         families = (selected,) if selected is not None else case["profiles"]

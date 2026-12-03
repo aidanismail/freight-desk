@@ -19,10 +19,7 @@ const PROFILE: [string, string][] = [
 ];
 const GAS_PROFILE: [string, string][] = [
   ["tank_m3", "Volume tangki (m³)"],
-  ["ammonia_cargo_limit_mt", "Batas muat NH₃ dari dokumen (MT)"],
-  ["ballast_speed_knots", "Kecepatan ballast (knot)"],
-  ["ballast_vlsfo_mt_day", "VLSFO ballast (MT/hari)"],
-  ["ballast_lsmgo_mt_day", "LSMGO ballast (MT/hari)"]
+  ["ammonia_cargo_limit_mt", "Batas muat NH₃ dari dokumen (MT)"]
 ];
 
 export function Hire({
@@ -90,13 +87,9 @@ export function Hire({
   const candidate = screen?.candidates?.[family] ?? (screen?.vessel_class === family ? screen : undefined);
   const fits = candidate?.status === "FITS" || candidate?.status === "PROVISIONAL" || candidate?.status === "CALCULATED";
   const portDraftEntered = ["load", "discharge"].some(side => get(`ports.${side}.draft_limit_m`) != null);
-  const scope = (caseData.gas as { voyage_scope?: string } | undefined)?.voyage_scope;
   const vessel = (caseData.profile_source as { vessels?: Record<string, string> }).vessels?.[family];
   const specRequired = (key: string) => {
-    if (currentGas) {
-      if (["dwt_mt", "dwcc_mt", "ammonia_cargo_limit_mt"].includes(key)) return false;
-      return scope !== "laden_only" || !key.startsWith("ballast_");
-    }
+    if (currentGas) return !["dwt_mt", "dwcc_mt", "ammonia_cargo_limit_mt"].includes(key);
     return portDraftEntered || !["summer_draft_m", "tpc_mt_cm"].includes(key);
   };
   return (

@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 from uuid import uuid4
 from pilog_cfr_dss.models.freight_desk import (
-    AMMONIA, CLASS_HIRE_FORMULAS, COMMODITIES, DRY_VESSELS, FORMULA, SCHEMA, TERMS, TERMS_VERSION,
+    AMMONIA, AMMONIA_VOYAGE_SCOPE, CLASS_HIRE_FORMULAS, COMMODITIES, DRY_VESSELS, FORMULA, SCHEMA, TERMS, TERMS_VERSION,
     FULL_TOLERANCE_SELECTION, GAS_DENSITY_MT_M3, GAS_FILL_FRACTION, GAS_FORMULA, is_current_gas,
 )
 from pilog_cfr_dss.calculations.freight_desk import calculate, freight_delta, validate_case_structure
@@ -154,8 +154,8 @@ def gas_profiles(root: Path, *, current=False, planning=True):
     for family, entry in catalog.items():
         fields = dict.fromkeys((
             "dwt_mt", "summer_draft_m", "tpc_mt_cm", "bunkers_allowance_mt", "constants_allowance_mt",
-            "tank_m3", "ammonia_cargo_limit_mt", "speed_knots", "ballast_speed_knots", "sea_vlsfo_mt_day",
-            "sea_lsmgo_mt_day", "ballast_vlsfo_mt_day", "ballast_lsmgo_mt_day", "port_vlsfo_mt_day",
+            "tank_m3", "ammonia_cargo_limit_mt", "speed_knots", "sea_vlsfo_mt_day",
+            "sea_lsmgo_mt_day", "port_vlsfo_mt_day",
             "port_lsmgo_mt_day", "hire_usd_day",
         ))
         fields.update(entry["spec"])
@@ -264,8 +264,8 @@ def fill_ammonia_planning_defaults(case, root):
                     or any(profile.get(key) is not None for key in
                            ("dwt_mt", "dwcc_mt", "ammonia_cargo_limit_mt", "retained_heel_mt",
                             "non_cargo_allowance_mt", "compatibility_reference", "weight_condition",
-                            "speed_knots", "ballast_speed_knots", "sea_vlsfo_mt_day", "sea_lsmgo_mt_day",
-                            "ballast_vlsfo_mt_day", "ballast_lsmgo_mt_day", "port_vlsfo_mt_day", "port_lsmgo_mt_day"))
+                            "speed_knots", "sea_vlsfo_mt_day", "sea_lsmgo_mt_day",
+                            "port_vlsfo_mt_day", "port_lsmgo_mt_day"))
                     or profile.get("compatibility") not in (None, "unverified")
                     or profile.get("port_fuel_modes")
                     or any(case["sources"].get(prefix + key, {}).get("status") == "manual_override"
@@ -302,14 +302,10 @@ def fill_ammonia_planning_defaults(case, root):
 
 def gas_settings():
     return {"density_mt_m3": GAS_DENSITY_MT_M3, "density_source": "PILOG, basis densitas estimasi",
-            "density_condition": None, "voyage_scope": "round_trip", "scope_reference": None,
+            "density_condition": None, "voyage_scope": AMMONIA_VOYAGE_SCOPE,
             "payable_basis": "loaded", "payable_mt": None, "delivered_mt": None,
             "bunker_stage": "before_laden",
-            "laden": {"distance_basis": "route", "sea_margin_percent": "0", "speed_knots": None},
-            "positioning": {"distance_basis": "independent", "distance_nm": None,
-                            "sea_margin_percent": "0", "speed_knots": None},
-            "return": {"distance_basis": "same_as_laden", "distance_nm": None,
-                       "sea_margin_percent": "0", "speed_knots": None}}
+            "laden": {"distance_basis": "route", "sea_margin_percent": "0", "speed_knots": None}}
 
 
 def charter_defaults(case, root):
@@ -323,7 +319,7 @@ def charter_defaults(case, root):
 def dry_terminal(port, rate, waiting):
     return {key: port[key] for key in ("name", "country")} | {
         "rate_mt_day": rate, "terms": "SHINC", "time_basis": "factor", "draft_limit_m": None,
-        "port_da_usd": "100000", "allowance_days": "0", "time_margin_percent": "25",
+        "port_da_usd": "100000", "allowance_days": "0", "time_margin_percent": "0",
         "waiting_days": waiting, "calendar": {"timezone": "UTC", "holidays": []}}
 
 
@@ -403,18 +399,13 @@ def change_case_port(case, side, chosen, *, root=None):
                 del case["sources"][key]
         if planning is not None:
             case["sources"].update(gas_planning_sources({side: case["ports"][side]}))
-        leg = "positioning" if side == "load" else "return"
-        # A return to the old load port also has a changed endpoint.
-        for item in {leg, "return"}:
-            case["gas"][item]["distance_nm"] = None
-            case["sources"].pop(f"gas.{item}.distance_nm", None)
     else:
         current.update(name=chosen[0], country=chosen[1], draft_limit_m=None)
         case["sources"].pop(f"ports.{side}.draft_limit_m", None)
     return True
 
 
-def fork_current_gas(case, root):
+def fork_current_gas(case, root, *, fill_defaults=True):
     if case["commodity"] != AMMONIA or case["formula_version"] not in (FORMULA, GAS_FORMULA):
         raise ValueError("LEGACY_AMMONIA_CASE_REQUIRED")
     draft = deepcopy(case)
@@ -422,7 +413,21 @@ def fork_current_gas(case, root):
         draft["sources"]["case_id"] = {"status": "explicit_upgrade", "source": "Paket kasus amonia",
                                         "original": case["case_id"], "input_sha256": digest(case)}
         draft["case_id"] = "fd_" + uuid4().hex
-        return fill_ammonia_planning_defaults(draft, root)
+        if draft["gas"].get("voyage_scope") != AMMONIA_VOYAGE_SCOPE:
+            draft["sources"]["gas.voyage_scope"] = {"status": "updated_policy", "source": "Basis satu arah Freight Desk",
+                                                       "original": draft["gas"].get("voyage_scope")}
+        draft["gas"]["voyage_scope"] = AMMONIA_VOYAGE_SCOPE
+        for key in ("positioning", "return", "scope_reference"):
+            draft["gas"].pop(key, None)
+        for family, profile in draft["profiles"].items():
+            for key in tuple(profile):
+                if key.startswith("ballast_"):
+                    del profile[key]
+                    draft["sources"].pop(f"profiles.{family}.{key}", None)
+        for key in tuple(draft["sources"]):
+            if key == "gas.scope_reference" or key.startswith(("gas.positioning.", "gas.return.")):
+                del draft["sources"][key]
+        return fill_ammonia_planning_defaults(draft, root) if fill_defaults else draft
     profiles, sources, reference = gas_profiles(root, current=True, planning=False)
     for family, profile in draft["profiles"].items():
         for key, value in profile.items():
@@ -651,7 +656,7 @@ def migrate_hire_provenance(case):
 
 
 def matrix(base, origins, destinations, family, root, quantity_basis="nominal", port_overrides=None,
-           *, leg_overrides=None, refresh_bunker=None):
+           *, refresh_bunker=None):
     if len(origins) * len(destinations) > 25:
         raise ValueError("MATRIX_MAX_25_CELLS")
     reference = calculate(base, vessel_class=family)["classes"][family][quantity_basis]
@@ -679,12 +684,6 @@ def matrix(base, origins, destinations, family, root, quantity_basis="nominal", 
             # The exact base uses the same recorded distance, including manual overrides.
             if inherited:
                 update_route(derived, root)
-                if is_current_gas(derived):
-                    legs = (leg_overrides or {}).get((tuple(origin), tuple(destination)), {})
-                    for leg, value in legs.items():
-                        if leg not in ("positioning", "return"):
-                            raise ValueError("INVALID_MATRIX_LEG_OVERRIDE")
-                        override(derived, f"gas.{leg}.distance_nm", value)
                 apply_hire_benchmark(derived, derived.get("hire_snapshot"))
                 if refresh_bunker:
                     refresh_bunker(derived)

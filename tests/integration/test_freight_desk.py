@@ -28,9 +28,9 @@ class FreightIntegrationTests(unittest.TestCase):
     def setUpClass(cls):
         cls.case=default_case(ROOT,latest_saved(ROOT))
 
-    def test_new_case_defaults_to_25_percent_for_each_port(self):
+    def test_new_case_defaults_to_zero_time_margin_for_each_port(self):
         for side in ("load", "discharge"):
-            self.assertEqual(self.case["ports"][side]["time_margin_percent"], "25")
+            self.assertEqual(self.case["ports"][side]["time_margin_percent"], "0")
 
     def test_class_hire_is_used_in_engine_brief_and_replay(self):
         from pilog_cfr_dss.application.freight_desk import apply_hire_benchmark
@@ -105,6 +105,8 @@ class FreightIntegrationTests(unittest.TestCase):
 
     def test_fertilizer_prices_do_not_change_cost_engine(self):
         c=deepcopy(self.case);base=calculate(c)
+        ledger = base["classes"]["Handysize"]["nominal"]["ledger"]
+        self.assertEqual([row["activity"] for row in ledger if row["activity"].startswith("Laut")], ["Laut bermuatan"])
         for product in ("ammonium_chloride","ammonium_sulphate"):
             c["commodity"]=product
             self.assertEqual(calculate(c),base)

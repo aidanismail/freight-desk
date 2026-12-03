@@ -7,6 +7,9 @@ def recommend(result):
         if incomplete:
             return {"action": "Lengkapi input kapal untuk menghitung freight.",
                     "status": "REVISE", "selected": [], "reasons": ["VESSEL_INPUT_INCOMPLETE"]}
+        if any(row["status"] == "COMPATIBILITY_FAIL" for row in nominal):
+            return {"action": "Kapal atau terminal tidak cocok untuk muatan amonia.",
+                    "status": "REVISE", "selected": [], "reasons": ["GAS_COMPATIBILITY_FAIL"]}
         return {"action": "Ubah muatan atau profil kapal sebelum melanjutkan.",
                 "status": "REVISE", "selected": [], "reasons": ["NO_FEASIBLE_NOMINAL_OPTION"]}
     profitable = [row for row in feasible if row["commercial"] is not None and row["commercial"]["surplus_usd"] >= 0]

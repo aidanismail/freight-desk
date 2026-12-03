@@ -12,6 +12,7 @@ import { Button } from "../../components/ui/button";
 import { fmt } from "../../lib/number-format";
 import { caseFilename } from "../case-history/storage";
 import { MarketContext } from "../market/context";
+import { portTimeBasis } from "../voyage/port-operation-fields";
 import BriefContent from "./brief-content";
 
 const activities = [
@@ -26,23 +27,16 @@ const quantities: Record<string, string> = {
   nominal: "Nominal",
   maximum: "Maksimum"
 };
-function operationLabel(port: Case["ports"]["load"], catalog?: Catalog) {
-  const code = String(port.terms);
-  const terms =
-    port.time_basis === "calendar"
-      ? "Kalender operasi"
-      : (catalog?.terms[code]?.label?.split(" · ")[0] ?? code);
-  return fmt(port.rate_mt_day, 0) + " MT/hari · " + terms;
-}
-
-function gasOperationLabel(port: Case["ports"]["load"]) {
-  const units: Record<string, string> = { mt_hour: "MT/jam", m3_hour: "m³/jam", mt_day: "MT/hari", fixed_days: "hari" };
-  const unit = units[String(port.transfer_method || "mt_day")];
-  if (!unit || port.transfer_value == null) return "—";
-  const value = `${fmt(port.transfer_value, unit === "MT/hari" ? 0 : 2)} ${unit}`;
-  if (port.transfer_method === "fixed_days") return value;
-  const calendar = (port.time_basis ?? (port.transfer_hours_basis === "working" ? "calendar" : "factor")) === "calendar";
-  return `${value} · ${calendar ? "Kalender operasi" : port.terms ?? "SHINC"}`;
+function portDetail(port: Case["ports"]["load"], operation: "muat" | "bongkar", catalog?: Catalog) {
+  const method = port.transfer_method;
+  const rate = method == null ? port.rate_mt_day ?? port.transfer_value : port.transfer_value;
+  if (method === "fixed_days") return [`Durasi ${operation}`, rate == null ? "—" : `${fmt(rate)} hari`];
+  const unit = method === "mt_hour" ? "MT/jam" : method === "m3_hour" ? "m³/jam" : "MT/hari";
+  const label = unit === "MT/hari" ? `Kapasitas ${operation} harian` : `Laju ${operation}`;
+  const code = String(port.terms ?? "SHINC");
+  const terms = portTimeBasis(key => port[key]) === "calendar"
+    ? "Kalender operasi" : catalog?.terms[code]?.label?.split(" · ")[0] ?? code;
+  return [label, rate == null ? "—" : `${fmt(rate, unit === "MT/hari" ? 0 : 2)} ${unit} · ${terms}`];
 }
 
 function FreightCard({
@@ -66,13 +60,11 @@ function FreightCard({
   const route = [load, discharge]
     .map((port) => [port.name, port.country].filter(Boolean).join(", "))
     .join(" → ");
-  const currentGas = data.formula_version === "FD.5";
-  const labels = currentGas ? ["Transfer muat", "Transfer bongkar"] : ["Kapasitas muat harian", "Kapasitas bongkar harian"];
   const details = [
     ["Kelas kapal", family],
     ["Quantity", fmt(row.cargo_mt, 0) + " MT"],
-    [labels[0], currentGas ? gasOperationLabel(load) : operationLabel(load, catalog)],
-    [labels[1], currentGas ? gasOperationLabel(discharge) : operationLabel(discharge, catalog)],
+    portDetail(load, "muat", catalog),
+    portDetail(discharge, "bongkar", catalog),
     ["Durasi voyage", row.feasible ? fmt(row.days) + " hari" : "—"],
     [
       "Kapasitas muat estimasi",
@@ -156,52 +148,60 @@ function FreightCard({
   );
 }
 
-function FreightDetails({ rows, isGas }: { rows: Record<string, Row>; isGas: boolean }) {
-  const capacity = rows.nominal.capacity;
-  const ledger = rows.nominal.ledger ?? [];
+function FreightDetails({ rows, data, family }: { rows: Record<string, Row>; data: Case; family: string }) {
+  const { nominal } = rows;
+  const isGas = data.commodity === "ammonia";
+  const capacity = nominal.capacity;
+  const ledger = nominal.ledger ?? [];
   const headroom = capacity?.cargo_headroom_mt;
   const tankTotal = capacity?.gross_tank_utilisation_pct;
-  const tankLimit = capacity?.usable_limit_utilisation_pct ?? capacity?.hold_utilisation_percent;
-  const hasTimeline = ledger.some(line => line.start_at);
-  const columns = hasTimeline ? [
-    ...activities.slice(0, 2), ["vlsfo_mt", "VLSFO (MT)"], ["lsmgo_mt", "LSMGO (MT)"],
-    ...activities.slice(2, 4), ["other_usd", "Biaya lain (USD)"], activities[4]
-  ] : activities;
+  const utilisation = isGas
+    ? capacity?.usable_limit_utilisation_pct ?? capacity?.hold_utilisation_percent
+    : capacity?.hold_utilisation_percent;
+  const speed = nominal.legs?.laden?.speed_knots ?? data.profiles[family]?.speed_knots;
+  const breakdown = [
+    { label: "Berlayar (hari)", value: nominal.sea_days, digits: 2, detail: speed != null ? `${fmt(speed, 1)} knot` : null },
+    { label: "Operasi muat (hari)", value: nominal.port_times?.load?.operation_days, digits: 2 },
+    { label: "Operasi bongkar (hari)", value: nominal.port_times?.discharge?.operation_days, digits: 2 },
+    { label: "Tarif sewa (USD/hari)", value: nominal.hire_rate_usd_day, digits: 0 }
+  ].filter(({ value }) => value != null);
+  const usesDefaultPortCost = ["load", "discharge"].some(side =>
+    data.sources[`ports.${side}.port_da_usd`]?.status === "default_assumption");
   return (
     <details>
       <summary>Rincian biaya dan toleransi</summary>
-      {isGas && rows.nominal.feasible && headroom != null && (
-        <p className="mb-3 text-sm">
-          {Number(headroom) === 0 ? "Muatan mencapai batas estimasi." : Number(headroom) < 1
-            ? "Sisa kapasitas muat kurang dari 1 MT." : <>
-            Sisa kapasitas muat sekitar <strong>{fmt(headroom, 0)} MT</strong>.
-          </>}
-        </p>
+      {nominal.feasible && breakdown.length > 0 && (
+        <dl className="my-3 grid grid-cols-2 gap-3 rounded-lg bg-pilog-canvas p-3 sm:grid-cols-4">
+          {breakdown.map(({ label, value, digits, detail }) => (
+            <div key={label}>
+              <dt className="text-xs text-pilog-muted">{label}</dt>
+              <dd className="font-semibold tabular-nums">{fmt(value, digits)}
+                {detail && <span className="block text-xs font-normal text-pilog-muted">{detail}</span>}
+              </dd>
+            </div>
+          ))}
+        </dl>
       )}
-      {isGas && tankLimit != null && (
+      {utilisation != null && (
         <p className="mb-3 text-sm">
-          Tangki terisi {tankTotal != null && <><strong>{fmt(tankTotal, 1)}%</strong> dari volume total · </>}
-          <strong>{fmt(tankLimit, 1)}%</strong> dari batas volume estimasi.
-        </p>
-      )}
-      {!isGas && capacity?.hold_utilisation_percent != null && (
-        <p className="mb-3 text-sm">
-          Utilisasi ruang palka <strong>{fmt(capacity.hold_utilisation_percent, 1)}%</strong>
-          {Number(headroom) >= 1 && (
-            <> · Sisa kapasitas muat estimasi <strong>{fmt(headroom, 0)} MT</strong></>
+          {isGas ? <>
+            Tangki terisi {tankTotal != null && <><strong>{fmt(tankTotal, 1)}%</strong> dari volume total · </>}
+            <strong>{fmt(utilisation, 1)}%</strong> dari batas volume estimasi
+          </> : <>Utilisasi ruang palka <strong>{fmt(utilisation, 1)}%</strong></>}
+          {nominal.feasible && headroom != null && Number(headroom) >= 0 && (
+            <> · Sisa kapasitas muat <strong>{Number(headroom) > 0 && Number(headroom) < 1 ? "<1" : fmt(headroom, 0)} MT</strong></>
           )}
         </p>
       )}
-      {rows.nominal.vlsfo_mt != null && <p className="mb-3 text-sm">
-        VLSFO {fmt(rows.nominal.vlsfo_mt)} MT · LSMGO {fmt(rows.nominal.lsmgo_mt)} MT
-      </p>}
+      {nominal.feasible && usesDefaultPortCost && (
+        <p className="mb-3 text-sm text-pilog-muted">Biaya pelabuhan memakai nilai awal estimasi.</p>
+      )}
       {ledger.length > 0 && <div className="overflow-x-auto">
         <table>
           <thead>
             <tr>
               <th>Aktivitas</th>
-              {hasTimeline && <th>Mulai–selesai</th>}
-              {columns.map(([key, label]) => (
+              {activities.map(([key, label]) => (
                 <th key={key}>{label}</th>
               ))}
             </tr>
@@ -210,9 +210,7 @@ function FreightDetails({ rows, isGas }: { rows: Record<string, Row>; isGas: boo
             {ledger.map((line, i) => (
               <tr key={i}>
                 <td>{String(line.activity)}</td>
-                {hasTimeline && <td>{String(line.start_local ?? line.start_at ?? "—")}
-                  <br />{String(line.end_local ?? line.end_at ?? "—")}</td>}
-                {columns.map(([key]) => (
+                {activities.map(([key]) => (
                   <td key={key}>{fmt(line[key], key === "port_da_usd" ? 0 : 2)}</td>
                 ))}
               </tr>
@@ -322,7 +320,7 @@ export function Results({
       )}
       {rows && <MarketContext market={evaluation.market} nominal={rows.nominal} family={family}
         commodity={catalog?.commodities[String(data.commodity)] ?? String(data.commodity)} />}
-      {rows?.nominal.capacity && <FreightDetails rows={rows} isGas={data.commodity === "ammonia"} />}
+      {rows?.nominal.capacity && <FreightDetails rows={rows} data={data} family={family} />}
       {brief ? (
         <BriefContent
           brief={brief}
