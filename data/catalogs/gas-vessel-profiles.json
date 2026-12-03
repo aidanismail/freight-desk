@@ -9,18 +9,15 @@
       "ammonia_cargo_limit_mt": "3778.073",
       "dwt_mt": "6175",
       "summer_draft_m": "7.74",
-      "speed_knots": "14.5",
-      "ballast_speed_knots": "14.5"
+      "speed_knots": "14.5"
     },
     "assumptions": {
       "sea_vlsfo_mt_day": "14",
       "sea_lsmgo_mt_day": "3",
-      "ballast_vlsfo_mt_day": "14",
-      "ballast_lsmgo_mt_day": "3",
       "port_vlsfo_mt_day": "0",
       "port_lsmgo_mt_day": "6"
     },
-    "assumptions_basis": "Estimasi dari Form C: konsumsi mesin utama 14 MT/hari dianggap VLSFO; auxiliary 3–6 MT/hari LSMGO. Laju dan konsumsi yang sama dipakai sebagai estimasi untuk ballast."
+    "assumptions_basis": "Estimasi dari Form C: konsumsi mesin utama 14 MT/hari dianggap VLSFO; auxiliary 3–6 MT/hari LSMGO."
   },
   "Handy SR": {
     "vessel": "Navigator Yauza",
@@ -41,13 +38,10 @@
         "dwt_mt": "16922",
         "summer_draft_m": "8.817",
         "speed_knots": "16.0",
-        "ballast_speed_knots": "16.25",
-        "sea_vlsfo_mt_day": "31",
-        "ballast_vlsfo_mt_day": "30"
+        "sea_vlsfo_mt_day": "31"
       },
       "assumptions": {
         "sea_lsmgo_mt_day": "0.2",
-        "ballast_lsmgo_mt_day": "0.2",
         "port_vlsfo_mt_day": "0",
         "port_lsmgo_mt_day": "8"
       },

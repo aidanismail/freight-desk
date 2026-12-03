@@ -44,6 +44,11 @@ const capacityFields = [
 
 type CaseResponse = { case: Case; market_fallback: boolean };
 
+function needsOneWayRecalculation(data?: Case) {
+  return data?.commodity === "ammonia" &&
+    (data.gas as { voyage_scope?: string } | undefined)?.voyage_scope !== "laden_only";
+}
+
 function needsAmmoniaDefaults(data: Case, edits: Fields) {
   if (data.commodity !== "ammonia" || data.formula_version !== "FD.5") return false;
   const missing = (path: string, value: unknown) =>
@@ -53,7 +58,7 @@ function needsAmmoniaDefaults(data: Case, edits: Fields) {
     ((!port.transfer_method || port.transfer_method === "mt_day") &&
       missing(`ports.${side}.transfer_value`, port.transfer_value))
   ) || Object.entries(data.profiles).some(([family, profile]) =>
-    ["speed_knots", "ballast_speed_knots", "hire_usd_day"].some(key =>
+    ["speed_knots", "hire_usd_day"].some(key =>
       missing(`profiles.${family}.${key}`, profile[key])
     )
   );
@@ -124,7 +129,7 @@ export function App() {
     if (!data) {
       throw new Error("Kasus ini tidak tersimpan di browser ini. Buat kasus baru atau buka paket kasus.");
     }
-    const previousResult = draft?.resultVisible !== false ? saved : undefined;
+    const previousResult = draft?.resultVisible !== false && !needsOneWayRecalculation(saved?.case) ? saved : undefined;
     const savedChoice = saved?.result.vessel_selection === "requested" ? saved.result.vessel_class : undefined;
     reset(data, draft?.edits, draft ? draft.vesselChoice : (savedChoice ?? data.vessel_choice));
     navigate(id);
@@ -173,12 +178,12 @@ export function App() {
   const cargo = get("cargo_mt");
   const isGas = caseData?.commodity === "ammonia";
   const currentGas = isGas && caseData?.formula_version === "FD.5";
-  const stowageFactor = get("stowage_factor_m3_mt");
+  const cargoVolumeInput = Number(get(currentGas ? "gas.density_mt_m3" : "stowage_factor_m3_mt"));
   const cargoReady = Number.isFinite(Number(cargo)) && (currentGas ? Number(cargo) > 0 : Number(cargo) >= 1);
-  const stowageReady = isGas ||
-    (Number.isFinite(Number(stowageFactor)) && Number(stowageFactor) > 0);
+  const cargoVolumeReady = (isGas && !currentGas) ||
+    (Number.isFinite(cargoVolumeInput) && cargoVolumeInput > 0);
   const capacityInput =
-    caseData && cargoReady && stowageReady
+    caseData && cargoReady && cargoVolumeReady
       ? currentGas ? JSON.stringify({
           vessel_class: vesselChoice ?? "auto",
           use_full_tolerance: true,
@@ -193,7 +198,7 @@ export function App() {
             tolerance_percent: get("tolerance_percent"),
             formula_version: caseData.formula_version,
             commodity: caseData.commodity,
-            ...(!isGas && { stowage_factor_m3_mt: stowageFactor }),
+            ...(!isGas && { stowage_factor_m3_mt: get("stowage_factor_m3_mt") }),
             ports: Object.fromEntries(
               ["load", "discharge"].map((side) => [
                 side,
@@ -253,7 +258,7 @@ export function App() {
 
   function edit(path: string, value: unknown) {
     setEdits((prev) => ({ ...prev, [path]: value }));
-    if (path === "cargo_mt" || path === "tolerance_percent" || path === "stowage_factor_m3_mt" ||
+    if (path === "cargo_mt" || path === "tolerance_percent" || path === "stowage_factor_m3_mt" || path === "gas.density_mt_m3" ||
         path.endsWith(".draft_limit_m") ||
         (path.startsWith("profiles.") && capacityFields.some(field => path.endsWith(`.${field}`))))
       setVesselChoice(undefined);
@@ -374,7 +379,8 @@ export function App() {
     navigate(entry.id);
     setError("");
     setMarketChanged(Boolean(draft?.marketChanged));
-    if (draft?.resultVisible !== false && entry.evaluation.result.vessel_class) {
+    if (draft?.resultVisible !== false && entry.evaluation.result.vessel_class &&
+        !needsOneWayRecalculation(entry.evaluation.case)) {
       setResult(entry.evaluation);
       scrollToResult();
     }
@@ -524,12 +530,9 @@ export function App() {
           )}
           {catalog && caseData && (
             <>
-              {isGas && !currentGas && <div className="mb-3 flex flex-wrap items-center gap-3">
-                <p className="text-sm text-pilog-muted">Kasus amonia historis memakai asumsi yang tersimpan.</p>
-                <Button variant="outline" disabled={Boolean(busy)} onClick={() => void upgradeAmmonia()}>
-                  Salin ke model amonia baru
-                </Button>
-              </div>}
+              {needsOneWayRecalculation(caseData) && (
+                <p className="mb-3 text-sm text-pilog-muted">Hitung Freight untuk memperbarui kasus ini ke basis satu arah.</p>
+              )}
               {needsAmmoniaDefaults(caseData, edits) && (
                 <div className="mb-3 flex flex-wrap items-center gap-3">
                   <p className="text-sm text-pilog-muted">Ada input amonia yang masih kosong.</p>
@@ -562,7 +565,7 @@ export function App() {
                   <Button
                     size="lg"
                     className="w-full sm:w-auto"
-                    disabled={!cargoReady || !stowageReady || screening || cannotFit}
+                    disabled={!cargoReady || !cargoVolumeReady || screening || cannotFit}
                     onClick={() => void evaluate()}
                   >
                     Hitung Freight

@@ -23,7 +23,6 @@ INPUT_MESSAGES = {
     "GAS_CAPACITY_INPUT_REQUIRED": "Isi volume serta basis kapasitas tangki.",
     "GAS_PORT_FUEL_BASIS_REQUIRED": "Pilih basis konsumsi bahan bakar di pelabuhan.",
     "INCOMPATIBLE_GAS_HIRE_BENCHMARK": "Gunakan quotation sewa kapal gas sesuai kelas kapal.",
-    "INVALID_AMMONIA_DENSITY": "Densitas amonia harus sesuai nilai baku Freight Desk.",
     "CHOOSE_DWCC_OR_ALLOWANCE": "Isi DWCC atau total berat selain muatan. Gunakan satu basis.",
     "INVALID_USABLE_TANK_FRACTION": "Isi fraksi volume tangki lebih dari 0 sampai dengan 1.",
     "INVALID_CALENDAR_WINDOWS": "Isi jam kerja terminal yang valid.",
@@ -37,12 +36,11 @@ FIELD_LABELS = {
     "dwt_mt": "DWT", "bunkers_allowance_mt": "alokasi berat bunker",
     "constants_allowance_mt": "alokasi berat constants kapal", "tpc_mt_cm": "TPC",
     "summer_draft_m": "summer draft", "volume tangki": "volume tangki",
-    "kecepatan ballast": "kecepatan ballast",
     "selling_freight_usd_mt": "tarif jual freight", "time_margin_percent": "margin waktu",
     "Gas TC hire USD/day": "tarif sewa kapal gas (USD/hari)", "load.port_da_usd": "DA terminal muat",
     "discharge.port_da_usd": "DA terminal bongkar", "transfer_value": "laju atau durasi transfer",
-    "return.distance_nm": "jarak ballast kembali", "positioning.distance_nm": "jarak ballast menuju muat",
     "tank_m3": "volume tangki", "VLSFO": "harga VLSFO", "LSMGO": "harga LSMGO",
+    "density_mt_m3": "densitas amonia (MT/m³)",
 }
 
 

@@ -20,10 +20,11 @@ from pilog_cfr_dss.application.freight_desk import (
     fork_with_current_dry_profiles, import_case, matrix,
     override, select_terms, serializable, set_commodity, sync_bunker, sync_fearnpulse, update_route,
 )
+from pilog_cfr_dss.calculations.ammonia import gas_density
 from pilog_cfr_dss.calculations.freight_desk import quantities, screen_vessel
 from pilog_cfr_dss.calculations.port_time import working_windows
 from pilog_cfr_dss.models.freight_desk import (
-    AMMONIA, COMMODITIES, DRY_VESSELS, FORMULA, FULL_TOLERANCE_SELECTION, GAS_FORMULA, SCHEMA, TERMS, VESSEL_CLASSES,
+    AMMONIA, AMMONIA_VOYAGE_SCOPE, COMMODITIES, DRY_VESSELS, FORMULA, FULL_TOLERANCE_SELECTION, GAS_FORMULA, SCHEMA, TERMS, VESSEL_CLASSES,
     is_current_gas, supports_full_tolerance_selection, terms_label, vessel_families,
 )
 from pilog_cfr_dss.reporting.commercial_brief import commercial_brief
@@ -47,8 +48,7 @@ PORT_FIELDS = {"rate_mt_day", "terms", "time_basis", "draft_limit_m", "port_da_u
                "time_margin_percent", "waiting_days", "calendar"}
 PROFILE_FIELDS = {"hire_usd_day", "dwt_mt", "speed_knots", "sea_vlsfo_mt_day", "sea_lsmgo_mt_day",
                   "summer_draft_m", "grain_m3", "tpc_mt_cm", "port_vlsfo_mt_day", "port_lsmgo_mt_day",
-                  "bunkers_allowance_mt", "constants_allowance_mt", "tank_m3", "ammonia_cargo_limit_mt",
-                  "ballast_speed_knots", "ballast_vlsfo_mt_day", "ballast_lsmgo_mt_day"}
+                  "bunkers_allowance_mt", "constants_allowance_mt", "tank_m3", "ammonia_cargo_limit_mt"}
 FIELDS = {"commodity", "cargo_mt", "stowage_factor_m3_mt", "tolerance_percent", "distance_nm", "start_at",
           "bunker_delay_days", "selling_freight_usd_mt", "hire_usd_day", "other_costs", "fuel.VLSFO.value", "fuel.LSMGO.value"}
 FIELDS |= {f"ports.{side}.{key}" for side in ("load", "discharge") for key in PORT_FIELDS}
@@ -62,13 +62,9 @@ GAS_PROFILE_FIELDS = (PROFILE_FIELDS - {"grain_m3", "tpc_mt_cm", "bunkers_allowa
     "dwcc_mt", "non_cargo_allowance_mt", "weight_condition", "compatibility",
     "compatibility_reference", "compatibility_observed_on", "port_fuel_basis",
     "port_fuel_modes", "hire_source", "hire_observed_on"}
-GAS_FIELDS = {"density_condition", "voyage_scope", "scope_reference", "payable_basis",
+GAS_FIELDS = {"density_mt_m3", "density_condition", "payable_basis",
               "payable_mt", "delivered_mt", "bunker_stage"}
-GAS_EDITS = {f"gas.{key}" for key in GAS_FIELDS} | {
-    f"gas.{leg}.{key}" for leg in ("laden", "positioning", "return")
-    for key in ("speed_knots", "sea_margin_percent", *(() if leg == "laden" else ("distance_nm",)),
-                *(("distance_basis",) if leg == "return" else ()))
-}
+GAS_EDITS = {f"gas.{key}" for key in GAS_FIELDS} | {"gas.laden.speed_knots", "gas.laden.sea_margin_percent"}
 
 # Input precision applies to calculations as well as the form. Unlisted fields retain their original precision.
 INPUT_PRECISION = {
@@ -82,7 +78,7 @@ for _side in ("load", "discharge"):
         INPUT_PRECISION[f"ports.{_side}.{_name}"] = _digits
 for _family in VESSEL_CLASSES:
     for _name, _digits in {"hire_usd_day": 0, "dwt_mt": 0, "grain_m3": 0,
-                            "speed_knots": 1, "ballast_speed_knots": 1, "constants_allowance_mt": 1}.items():
+                            "speed_knots": 1, "constants_allowance_mt": 1}.items():
         INPUT_PRECISION[f"profiles.{_family}.{_name}"] = _digits
 
 
@@ -157,7 +153,6 @@ class MatrixRequest(CaseRequest):
     family: Literal["Handysize", "Supramax", "Ultramax", "SR", "Handy SR"]
     quantity_basis: Literal["minimum", "nominal", "maximum"] = "nominal"
     port_overrides: list[tuple[str, str, str, dict]] = Field(default_factory=list, max_length=50)
-    leg_overrides: list[tuple[tuple[str, str], tuple[str, str], dict]] = Field(default_factory=list, max_length=25)
 
 
 def editable_case(request, root=ROOT):
@@ -411,6 +406,12 @@ def create_app(root=ROOT):
                 and (payload.use_current_profiles or family == "Ultramax"))
         if fork:
             case = normalize_inputs(fork_with_current_dry_profiles(case, root))
+        if (case["commodity"] == AMMONIA and
+                (not is_current_gas(case) or case["gas"].get("voyage_scope") != AMMONIA_VOYAGE_SCOPE)):
+            case = fork_current_gas(case, root, fill_defaults=False)
+            fork = True
+        if is_current_gas(case):
+            gas_density(case)
         if payload.use_full_tolerance and supports_full_tolerance_selection(case):
             case["vessel_selection_policy"] = FULL_TOLERANCE_SELECTION
         if family != "auto" and family not in vessel_families(case):
@@ -459,7 +460,6 @@ def create_app(root=ROOT):
             raise ValueError("Pelabuhan matrix tidak ditemukan dalam katalog.")
         case = editable_case(payload, root)
         overrides = {(side, name, country): values for side, name, country, values in payload.port_overrides}
-        leg_overrides = {(origin, destination): legs for origin, destination, legs in payload.leg_overrides}
         @lru_cache
         def lookup(market):
             automatic = [case["fuel"][grade] for grade in GRADES
@@ -477,7 +477,7 @@ def create_app(root=ROOT):
             normalize_inputs(derived)
 
         cells = matrix(case, payload.origins, payload.destinations, payload.family, root, payload.quantity_basis, overrides,
-                       leg_overrides=leg_overrides, refresh_bunker=refresh_bunker)
+                       refresh_bunker=refresh_bunker)
         for cell in cells:
             cell.pop("result", None)
             reason = cell.get("error") or cell.get("scenario", {}).get("error")

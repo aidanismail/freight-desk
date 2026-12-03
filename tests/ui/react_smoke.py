@@ -6,6 +6,7 @@ import socket
 import subprocess
 import sys
 import time
+from decimal import Decimal
 from urllib.request import urlopen
 
 from playwright.sync_api import expect, sync_playwright
@@ -200,6 +201,9 @@ with patch('pilog_cfr_dss.api.main.refresh_report', return_value=freightx), patc
             expect(card.get_by_text("Utilisasi ruang palka", exact=False)).to_have_count(0)
             page.get_by_text("Rincian biaya dan toleransi", exact=True).click()
             expect(page.get_by_text("Utilisasi ruang palka", exact=False)).to_be_visible()
+            expect(page.get_by_role("term").filter(has_text="Berlayar (hari)")).to_be_visible()
+            expect(page.get_by_role("term").filter(has_text="Operasi muat (hari)")).to_be_visible()
+            expect(page.get_by_text("Tarif sewa (USD/hari)", exact=True)).to_be_visible()
             expect(page.get_by_text("Middle East → West Coast India", exact=False)).to_be_visible()
             expect(page.get_by_role("cell", name="45.000", exact=True)).to_be_visible()
             expect(page.get_by_text("Asal berbeda", exact=True).first).to_be_visible()
@@ -397,7 +401,14 @@ with patch('pilog_cfr_dss.api.main.refresh_report', return_value=freightx), patc
             expect(ammonia_page.get_by_label("Tarif jual freight (USD/MT) (opsional)", exact=True)).to_have_value("")
             stowage = ammonia_page.get_by_label("Stowage factor (m³/MT)", exact=True)
             expect(stowage).to_have_count(0)
-            expect(ammonia_page.get_by_label("Densitas NH₃ (MT/m³)", exact=True)).to_have_value("0,68")
+            density = ammonia_page.get_by_label("Densitas NH₃ (MT/m³)", exact=True)
+            expect(density).to_have_value("0,6814")
+            expect(density).to_be_editable()
+            density.fill("0,67")
+            density.press("Tab")
+            expect(density).to_have_value("0,67")
+            density.fill("0,6814")
+            density.press("Tab")
             for label in ("Basis voyage", "Sumber quotation", "Tanggal quotation", "Metode transfer",
                           "Kompatibilitas terminal", "Konsumsi selama di pelabuhan", "Waktu bunkering"):
                 expect(ammonia_page.get_by_label(label, exact=True)).to_have_count(0)
@@ -405,8 +416,11 @@ with patch('pilog_cfr_dss.api.main.refresh_report', return_value=freightx), patc
             ammonia_page.get_by_text("Spesifikasi dan konsumsi bahan bakar", exact=True).click()
             expect(ammonia_page.get_by_label("Volume tangki (m³)", exact=True)).to_have_value("5.657,73")
             expect(ammonia_page.get_by_label("Volume palka (m³)", exact=True)).to_have_count(0)
+            expect(ammonia_page.get_by_label("Kecepatan ballast (knot)", exact=False)).to_have_count(0)
             expect(ammonia_page.get_by_role("button", name="Laytime terms", exact=True)).to_have_count(2)
-            expect(ammonia_page.get_by_label("Margin waktu (%) (opsional)", exact=True).first).to_have_value("25")
+            margins = ammonia_page.get_by_label("Margin waktu (%) (opsional)", exact=True)
+            expect(margins.first).to_have_value("0")
+            expect(margins.last).to_have_value("0")
             expect(ammonia_page.get_by_label("Kapasitas muat harian (MT/hari)", exact=True)).to_have_value("5.000")
             expect(ammonia_page.get_by_label("Biaya pelabuhan (USD)", exact=True).first).to_have_value("100.000")
             draft = ammonia_page.get_by_label("Batas draft (m) (opsional)", exact=True)
@@ -429,19 +443,29 @@ with patch('pilog_cfr_dss.api.main.refresh_report', return_value=freightx), patc
                 ammonia_page.get_by_role("button", name="Hitung Freight", exact=True).click()
             assert ammonia_result.value.ok
             nominal = ammonia_result.value.json()["result"]["classes"]["SR"]["nominal"]
-            assert nominal["port_times"]["load"]["operation_days"] == "1.25"
-            expect(ammonia_page.get_by_role("article", name="Ringkasan Commercial Brief")).to_contain_text("3.778 MT")
-            expect(ammonia_page.get_by_role("article", name="Ringkasan Commercial Brief")).not_to_contain_text("Estimasi awal")
+            assert set(nominal["legs"]) == {"laden"}
+            assert Decimal(nominal["port_times"]["load"]["operation_days"]) == Decimal(1)
+            gas_card = ammonia_page.get_by_role("article", name="Ringkasan Commercial Brief")
+            expect(gas_card).to_contain_text("3.778 MT")
+            expect(gas_card).not_to_contain_text("Estimasi awal")
+            expect(gas_card.locator("dl").first.locator("dt")).to_have_text([
+                "Kelas kapal", "Quantity", "Kapasitas muat harian", "Kapasitas bongkar harian",
+                "Durasi voyage", "Kapasitas muat estimasi",
+            ])
             expect(ammonia_page.get_by_role("rowheader", name="Indikasi freight")).to_be_visible()
             ammonia_page.get_by_text("Rincian biaya dan toleransi", exact=True).click()
-            expect(ammonia_page.get_by_text("Sisa kapasitas muat sekitar 778 MT.", exact=True)).to_be_visible()
+            expect(ammonia_page.get_by_role("term").filter(has_text="Berlayar (hari)")).to_be_visible()
+            expect(ammonia_page.get_by_role("term").filter(has_text="Operasi muat (hari)")).to_be_visible()
+            expect(ammonia_page.get_by_text("Tarif sewa (USD/hari)", exact=True)).to_be_visible()
             expect(ammonia_page.locator("p").filter(has_text="Tangki terisi")).to_contain_text(
-                "77,8% dari volume total · 79,4% dari batas volume estimasi."
+                "77,8% dari volume total · 79,4% dari batas volume estimasi · Sisa kapasitas muat 778 MT"
             )
-            expect(ammonia_page.get_by_role("cell", name="Ballast kembali", exact=True)).to_be_visible()
+            expect(ammonia_page.get_by_role("cell", name="Laut bermuatan", exact=True)).to_be_visible()
+            expect(ammonia_page.get_by_role("cell", name="Ballast kembali", exact=True)).to_have_count(0)
             with ammonia_page.expect_response("**/api/v1/matrix") as ammonia_matrix:
                 ammonia_page.get_by_text("Spread Matrix", exact=True).click()
             assert ammonia_matrix.value.ok
+            assert set(ammonia_matrix.value.json()[0]["scenario"]["legs"]) == {"laden"}
             assert ammonia_matrix.value.json()[0]["comparable"] is False
             expect(ammonia_page.get_by_role("button", name="Download matrix")).to_be_visible()
             gas_vessel = ammonia_page.get_by_role("combobox", name="Kelas kapal")
@@ -463,6 +487,7 @@ with patch('pilog_cfr_dss.api.main.refresh_report', return_value=freightx), patc
 
             older_gas = ammonia_result.value.json()["case"]
             older_gas["cargo_mt"] = "5000"
+            older_gas["gas"]["voyage_scope"] = "round_trip"
             older_gas["profile_source"]["document_version"] = "GAS.2"
             older_gas["profile_source"]["vessels"]["Handy SR"] = "Navigator Yauza"
             handy = older_gas["profiles"]["Handy SR"]
@@ -482,6 +507,12 @@ with patch('pilog_cfr_dss.api.main.refresh_report', return_value=freightx), patc
             expect(ammonia_page.get_by_text("Profil kapal · MT Nashwan", exact=True)).to_be_visible()
             expect(ammonia_page.get_by_label("Biaya pelabuhan (USD)", exact=True).first).to_have_value("100.000")
             expect(ammonia_page.get_by_label("Kapasitas muat harian (MT/hari)", exact=True)).to_have_value("3.000")
+            with ammonia_page.expect_response("**/api/v1/evaluate") as refreshed_gas:
+                ammonia_page.get_by_role("button", name="Hitung Freight", exact=True).click()
+            assert refreshed_gas.value.ok
+            one_way = refreshed_gas.value.json()
+            assert one_way["forked"] and one_way["case"]["case_id"] != older_gas["case_id"]
+            assert set(one_way["result"]["classes"]["Handy SR"]["nominal"]["legs"]) == {"laden"}
 
             legacy_page = browser.new_page()
             legacy_page.on("pageerror", lambda error: errors.append(str(error)))

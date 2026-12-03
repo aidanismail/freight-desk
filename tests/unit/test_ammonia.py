@@ -125,34 +125,26 @@ class AmmoniaTests(TestCase):
                 case = golden()
                 case["profiles"]["SR"][key] = value
                 self.assertEqual(nominal(case)["status"], "INPUT_ERROR")
-        case = golden()
-        case["gas"]["density_mt_m3"] = "0.684"
-        with self.assertRaisesRegex(ValueError, "INVALID_AMMONIA_DENSITY"):
-            calculate(case)
+        for value in (None, "0", "-0.6", "NaN", "Infinity"):
+            with self.subTest(density=value):
+                case = golden()
+                case["gas"]["density_mt_m3"] = value
+                with self.assertRaisesRegex(ValueError, "INVALID_(NUMBER|RANGE):density_mt_m3"):
+                    calculate(case)
 
-    def test_voyage_scope_and_independent_speeds(self):
+    def test_legacy_scope_and_distances_cannot_add_sea_legs(self):
         case = golden()
         gas = case["gas"]
-        gas["positioning"].update(distance_nm="720", speed_knots="10", sea_margin_percent="20")
-        gas["return"].update(distance_nm="1000", speed_knots="10")
-        expected = {
-            "round_trip": ("laden", "return"),
-            "positioning_laden": ("positioning", "laden"),
-            "laden_only": ("laden",),
-            "positioning_and_return": ("positioning", "laden", "return"),
-        }
-        for scope, legs in expected.items():
+        baseline = nominal(case)
+        gas["positioning"] = {"distance_nm": "720", "speed_knots": "10"}
+        gas["return"] = {"distance_nm": "1000", "speed_knots": "10"}
+        for scope in ("round_trip", "positioning_laden", "positioning_and_return"):
             with self.subTest(scope=scope):
                 gas["voyage_scope"] = scope
                 row = nominal(case)
-                self.assertEqual(tuple(row["legs"]), legs)
-                if "positioning" in legs:
-                    self.assertEqual(row["legs"]["positioning"]["days"], D("3.6"))
-                if "return" in legs:
-                    self.assertEqual(row["legs"]["return"]["days"].quantize(D(".0001")), D("4.1667"))
-                self.assertEqual(len([entry for entry in row["ledger"] if entry["activity_code"] == "bunkering"]), 1)
-        gas["return"]["distance_nm"] = "0"
-        self.assertEqual(nominal(case)["status"], "INPUT_ERROR")
+                self.assertEqual(row, baseline)
+                self.assertEqual(tuple(row["legs"]), ("laden",))
+        self.assertEqual(len([entry for entry in baseline["ledger"] if entry["activity_code"] == "bunkering"]), 1)
 
     def test_transfer_units_and_working_calendar(self):
         start = datetime(2026, 12, 3, 0, tzinfo=timezone.utc)
@@ -205,7 +197,7 @@ class AmmoniaTests(TestCase):
         self.assertIsNone(row["commercial"])
         case["selling_freight_usd_mt"] = str(row["freight_usd_mt"])
         self.assertEqual(nominal(case)["commercial"]["tce_usd_day"].quantize(D(".01")), D("16000.00"))
-        case["selling_freight_usd_mt"] = "100"
+        case["selling_freight_usd_mt"] = "60"
         self.assertGreater(nominal(case)["commercial"]["shortfall_usd"], 0)
 
     def test_additional_activity_cost_and_duration_count_once(self):

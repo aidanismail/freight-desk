@@ -9,6 +9,8 @@ from zoneinfo import ZoneInfo
 
 import requests
 
+from pilog_cfr_dss.models.freight_desk import GRADES
+
 BASE_URL = "https://shipandbunker.com/prices"
 MARKETS = {
     "Singapore": ("apac/sea/sg-sin-singapore", "Asia/Singapore"),
@@ -25,7 +27,6 @@ MARKETS = {
 }
 URL = f"{BASE_URL}/{MARKETS['Singapore'][0]}"
 PROVIDER = "Ship & Bunker"
-GRADES = ("VLSFO", "LSMGO")
 MAX_PAGE_BYTES = 2_000_000
 COUNTRIES_BY_MARKET = {
     "Singapore": {"Indonesia", "Singapore", "Malaysia", "Vietnam", "Thailand", "Philippines", "Brunei", "Australia", "Bangladesh"},

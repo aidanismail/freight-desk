@@ -18,15 +18,7 @@ export function SpreadMatrix({ caseData, catalog, family }: { caseData: Case; ca
   const [cells, setCells] = useState<Cell[]>([]);
   const [message, setMessage] = useState('');
   const [overrides, setOverrides] = useState<Record<string, Fields>>({});
-  const [legOverrides, setLegOverrides] = useState<Record<string, Fields>>({});
   const gas = caseData.formula_version === "FD.5";
-  const gasData = caseData.gas as Fields | undefined;
-  const positioning = gas && ["positioning_laden", "positioning_and_return"].includes(String(gasData?.voyage_scope));
-  const returning = gas && ["round_trip", "positioning_and_return"].includes(String(gasData?.voyage_scope))
-    && (gasData?.return as Fields | undefined)?.distance_basis === "independent";
-  const routePairs = origins.flatMap(origin => destinations.map(destination => [origin, destination] as const))
-    .filter(([origin, destination]) => origin !== portKey(casePort(caseData, 'load')) ||
-      destination !== portKey(casePort(caseData, 'discharge')));
   const changed = (side: 'load' | 'discharge', keys: string[]) => keys.filter(key => key !== portKey(casePort(caseData, side)))
     .map(key => [side, ...(JSON.parse(key) as Port)] as const);
   const alternatives = [...changed('load', origins), ...changed('discharge', destinations)];
@@ -40,12 +32,11 @@ export function SpreadMatrix({ caseData, catalog, family }: { caseData: Case; ca
     }
     setMessage('Menghitung rute…');
     const portOverrides = [...changed('load', origins), ...changed('discharge', destinations)].map(key => [...key, overrides[JSON.stringify(key)] ?? {}]);
-    const legs = gas ? routePairs.map(pair => [JSON.parse(pair[0]), JSON.parse(pair[1]), legOverrides[JSON.stringify(pair)] ?? {}]) : [];
-    const timer = window.setTimeout(() => void request<Cell[]>('/matrix', { case: caseData, origins: origins.map(v => JSON.parse(v)), destinations: destinations.map(v => JSON.parse(v)), family, quantity_basis: basis, port_overrides: portOverrides, leg_overrides: legs })
+    const timer = window.setTimeout(() => void request<Cell[]>('/matrix', { case: caseData, origins: origins.map(v => JSON.parse(v)), destinations: destinations.map(v => JSON.parse(v)), family, quantity_basis: basis, port_overrides: portOverrides })
       .then(value => { if (current) { setCells(value); setMessage(''); } })
       .catch(error => { if (current) setMessage(error.message); }), 300);
     return () => { current = false; window.clearTimeout(timer); };
-  }, [opened, caseData, origins, destinations, family, basis, overrides, legOverrides]);
+  }, [opened, caseData, origins, destinations, family, basis, overrides]);
   const options = portOptions([...catalog.ports, casePort(caseData, 'load'), casePort(caseData, 'discharge')]);
   return <section className="workspace-section"><details onToggle={event => setOpened(event.currentTarget.open)}><summary>Spread Matrix</summary>
     <p className="mb-4 text-sm text-pilog-muted">{gas
@@ -78,22 +69,6 @@ export function SpreadMatrix({ caseData, catalog, family }: { caseData: Case; ca
           <Select label="Laytime terms" options={Object.fromEntries(Object.entries(catalog.terms).map(([key, item]) => [key, item.label ?? key]))}
             value={String(overrides[key]?.terms ?? caseData.ports[side].terms)} change={value => update('terms', value)} />
         </div></div>;
-      })}
-    </details>}
-    {(positioning || returning) && routePairs.length > 0 && <details>
-      <summary>Atur jarak ballast rute tambahan</summary>
-      {routePairs.map(pair => {
-        const key = JSON.stringify(pair);
-        const field = (leg: string, label: string) => <Input label={label} type="number"
-          value={legOverrides[key]?.[leg]} change={value =>
-            setLegOverrides(old => ({ ...old, [key]: { ...old[key], [leg]: value || null } }))} />;
-        return <div key={key} className="mb-3">
-          <h3>{(JSON.parse(pair[0]) as Port)[0]} → {(JSON.parse(pair[1]) as Port)[0]}</h3>
-          <div className="form-grid grid gap-3 min-[681px]:grid-cols-2">
-            {positioning && field("positioning", "Jarak ballast menuju muat (NM)")}
-            {returning && field("return", "Jarak ballast kembali (NM)")}
-          </div>
-        </div>;
       })}
     </details>}
     {message && <p role="status">{message}</p>}

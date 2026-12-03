@@ -1,6 +1,6 @@
 # PILOG Freight Desk
 
-Kalkulator untuk memperkirakan biaya voyage dan tarif freight per ton untuk dry bulk dan amonia. Hasilnya mencakup Commercial Brief, pembanding pasar, dan Spread Matrix.
+Kalkulator biaya voyage dan tarif freight per ton untuk dry bulk dan amonia. Semua voyage dihitung satu arah dari pelabuhan muat ke pelabuhan bongkar. Hasilnya mencakup Commercial Brief, pembanding pasar, dan Spread Matrix.
 
 ## Stack dan library
 

@@ -88,8 +88,8 @@ export function Voyage({
           />
           <Input label="Muatan nominal (MT)" type={currentGas ? "number" : "grouped-integer"} value={get("cargo_mt")} required
             change={(value) => edit("cargo_mt", value || null)} />
-          {currentGas ? <Input label="Densitas NH₃ (MT/m³)" type="number"
-            value={get("gas.density_mt_m3")} disabled change={() => undefined} /> :
+          {currentGas ? <Input label="Densitas NH₃ (MT/m³)" type="number" required exactPrecision
+            value={get("gas.density_mt_m3")} change={(value) => edit("gas.density_mt_m3", value || null)} /> :
           <Input label="Stowage factor (m³/MT)" type="number"
             required={!isGas}
             value={isGas ? null : get("stowage_factor_m3_mt")}
