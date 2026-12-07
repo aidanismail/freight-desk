@@ -22,6 +22,7 @@ def _catalog(path: Path):
         connections = entry.get("sea_connections", ())
         if (key in entries or not re.fullmatch(r"[A-Z]{2}[A-Z0-9]{3}", entry["locode"])
                 or not _valid_coordinates(entry["coordinates"]) or not entry["source"]
+                or ("sea_anchor" in entry and not _valid_coordinates(entry["sea_anchor"]))
                 or any(not path or not all(_valid_coordinates(point) for point in path) for path in connections)):
             raise ValueError(f"INVALID_PORT_CATALOG:{entry['name']}")
         number(entry.get("channel_nm", 0), "channel_nm", Decimal(0))
@@ -35,7 +36,7 @@ def port_catalog(root):
 
 
 @lru_cache(maxsize=512)
-def _sea_route(origin, destination):
+def _sea_route(origin, destination, connect_endpoints=False):
     import searoute
     if origin == destination:
         return Decimal(0)
@@ -43,6 +44,10 @@ def _sea_route(origin, destination):
     value = Decimal(str(result.properties['length']))
     if not result.geometry.coordinates or not value.is_finite() or value < 0:
         raise ValueError('INVALID_ROUTE_DISTANCE')
+    if connect_endpoints:
+        from searoute.utils import distance_length
+
+        value = Decimal(str(distance_length([origin, *result.geometry.coordinates, destination], units="naut")))
     return value
 
 
@@ -51,6 +56,9 @@ def _connections(entry):
 
     port = tuple(entry["coordinates"])
     channel = number(entry.get("channel_nm", 0), "channel_nm", Decimal(0))
+    if "sea_anchor" in entry:
+        yield tuple(entry["sea_anchor"]), channel
+        return
     for connection in entry.get("sea_connections", ((),)):
         path = (port, *(tuple(point) for point in connection))
         approach = Decimal(str(distance_length(path, units="naut"))) if connection else Decimal(0)
@@ -67,14 +75,23 @@ def _route_basis(first, second):
             "source_reference": published["reference"],
             "provider": published["provider"],
         }
+    connect_endpoints = "province" in first or "province" in second
     value, from_anchor, to_anchor, from_approach, to_approach = min(
-        (_sea_route(start, end) + outbound + inbound, start, end, outbound, inbound)
+        (_sea_route(start, end, connect_endpoints) + outbound + inbound, start, end, outbound, inbound)
         for start, outbound in _connections(first) for end, inbound in _connections(second)
     )
     if value <= 0:
         raise ValueError("INVALID_ROUTE_DISTANCE")
+    if connect_endpoints:
+        from searoute.utils import distance_length
+
+        straight = Decimal(str(distance_length([first["coordinates"], second["coordinates"]], units="naut")))
+        if value < straight * Decimal("0.99"):
+            raise ValueError("INVALID_ROUTE_DISTANCE")
     basis = {"value": str(value), "source_status": "estimated_sea_route",
              "source_reference": "Estimasi jarak laut", "provider": "Searoute"}
+    if connect_endpoints:
+        basis["source_reference"] = "Estimasi jarak laut termasuk sambungan ke jaringan Searoute"
     if from_approach or to_approach:
         basis.update(origin_network_anchor=from_anchor, destination_network_anchor=to_anchor,
                      origin_approach_nm=str(from_approach), destination_approach_nm=str(to_approach))

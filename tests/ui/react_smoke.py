@@ -101,7 +101,7 @@ with patch('pilog_cfr_dss.api.main.refresh_report', return_value=freightx), patc
                 ("LSMGO saat berlayar (MT/hari)", "0,1"),
                 ("VLSFO di pelabuhan (MT/hari)", "0,0"),
                 ("LSMGO di pelabuhan (MT/hari)", "2,8"),
-                ("Alokasi berat bunker (MT)", "1.700,0"),
+                ("Alokasi bunker di kapal (MT) (opsional)", "1.700,0"),
             ):
                 expect(page.get_by_label(label, exact=True)).to_have_value(value)
             specifications.click()
@@ -135,7 +135,8 @@ with patch('pilog_cfr_dss.api.main.refresh_report', return_value=freightx), patc
             with page.expect_request("**/api/v1/cases/vessel-screen") as refreshed:
                 cargo.fill("45.000")
                 cargo.press("Tab")
-            assert refreshed.value.post_data_json["case"]["cargo_mt"] == "45000"
+            assert refreshed.value.post_data_json["case"]["capacity_policy"] == "CAP.2"
+            assert refreshed.value.post_data_json["edits"]["cargo_mt"] == "45000"
             expect(page.get_by_text("FreightX · S11TC", exact=False)).to_be_visible()
             expect(page.get_by_label("Supramax (USD/hari)", exact=True)).to_have_value("22.977")
             expect(page.get_by_text("Supramax (USD/hari)", exact=True)).to_have_css("font-weight", "700")
@@ -414,7 +415,7 @@ with patch('pilog_cfr_dss.api.main.refresh_report', return_value=freightx), patc
                 expect(ammonia_page.get_by_label(label, exact=True)).to_have_count(0)
             ammonia_page.get_by_label("SR (USD/hari)", exact=True).fill("16000")
             ammonia_page.get_by_text("Spesifikasi dan konsumsi bahan bakar", exact=True).click()
-            expect(ammonia_page.get_by_label("Volume tangki (m³)", exact=True)).to_have_value("5.657,73")
+            expect(ammonia_page.get_by_label("Volume tangki (m³) (opsional)", exact=True)).to_have_value("5.657,73")
             expect(ammonia_page.get_by_label("Volume palka (m³)", exact=True)).to_have_count(0)
             expect(ammonia_page.get_by_label("Kecepatan ballast (knot)", exact=False)).to_have_count(0)
             expect(ammonia_page.get_by_role("button", name="Laytime terms", exact=True)).to_have_count(2)
@@ -447,18 +448,18 @@ with patch('pilog_cfr_dss.api.main.refresh_report', return_value=freightx), patc
             assert Decimal(nominal["port_times"]["load"]["operation_days"]) == Decimal(1)
             gas_card = ammonia_page.get_by_role("article", name="Ringkasan Commercial Brief")
             expect(gas_card).to_contain_text("3.778 MT")
-            expect(gas_card).not_to_contain_text("Estimasi awal")
+            expect(gas_card).to_contain_text("Estimasi awal")
             expect(gas_card.locator("dl").first.locator("dt")).to_have_text([
                 "Kelas kapal", "Quantity", "Kapasitas muat harian", "Kapasitas bongkar harian",
-                "Durasi voyage", "Kapasitas muat estimasi",
+                "Durasi voyage", "Batas atas muatan estimasi",
             ])
             expect(ammonia_page.get_by_role("rowheader", name="Indikasi freight")).to_be_visible()
             ammonia_page.get_by_text("Rincian biaya dan toleransi", exact=True).click()
             expect(ammonia_page.get_by_role("term").filter(has_text="Berlayar (hari)")).to_be_visible()
             expect(ammonia_page.get_by_role("term").filter(has_text="Operasi muat (hari)")).to_be_visible()
             expect(ammonia_page.get_by_text("Tarif sewa (USD/hari)", exact=True)).to_be_visible()
-            expect(ammonia_page.locator("p").filter(has_text="Tangki terisi")).to_contain_text(
-                "77,8% dari volume total · 79,4% dari batas volume estimasi · Sisa kapasitas muat 778 MT"
+            expect(ammonia_page.locator("p").filter(has_text="Muatan baru memakai")).to_contain_text(
+                "79,4% dari volume tangki pakai. Heel belum terverifikasi. Sisa terhadap batas estimasi 778 MT"
             )
             expect(ammonia_page.get_by_role("cell", name="Laut bermuatan", exact=True)).to_be_visible()
             expect(ammonia_page.get_by_role("cell", name="Ballast kembali", exact=True)).to_have_count(0)

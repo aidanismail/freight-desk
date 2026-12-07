@@ -15,16 +15,17 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from pilog_cfr_dss.application.freight_desk import (
-    apply_gas_hire_estimates, apply_hire_benchmark, case_name, change_case_port, default_case, evaluate, export_case,
+    apply_gas_hire_estimates, apply_hire_benchmark, case_name, change_case_port, clear_stale_draft_limits, default_case, evaluate, export_case,
     fill_ammonia_planning_defaults, fork_current_gas,
     fork_with_current_dry_profiles, import_case, matrix,
     override, select_terms, serializable, set_commodity, sync_bunker, sync_fearnpulse, update_route,
 )
 from pilog_cfr_dss.calculations.ammonia import gas_density
+from pilog_cfr_dss.calculations.capacity import draft_capacity_scope
 from pilog_cfr_dss.calculations.freight_desk import quantities, screen_vessel
 from pilog_cfr_dss.calculations.port_time import working_windows
 from pilog_cfr_dss.models.freight_desk import (
-    AMMONIA, AMMONIA_VOYAGE_SCOPE, COMMODITIES, DRY_VESSELS, FORMULA, FULL_TOLERANCE_SELECTION, GAS_FORMULA, SCHEMA, TERMS, VESSEL_CLASSES,
+    AMMONIA, AMMONIA_VOYAGE_SCOPE, CAPACITY_POLICY, COMMODITIES, DRY_VESSELS, FORMULA, FULL_TOLERANCE_SELECTION, GAS_FORMULA, SCHEMA, TERMS, VESSEL_CLASSES,
     is_current_gas, supports_full_tolerance_selection, terms_label, vessel_families,
 )
 from pilog_cfr_dss.reporting.commercial_brief import commercial_brief
@@ -161,6 +162,9 @@ def editable_case(request, root=ROOT):
     for path, value in request.edits.items():
         if path in {"risk_assessment", "commodity"}:
             continue
+        if case.get("capacity_policy") == CAPACITY_POLICY and path in (
+                "ports.load.draft_capacity_vessel", "ports.discharge.draft_capacity_vessel"):
+            continue  # Scope for an accompanying draft limit edit, not a case field.
         if path == "case_name":
             name = case_name(value)
             if name:
@@ -215,7 +219,27 @@ def editable_case(request, root=ROOT):
                     reference.pop(key, None)
                 reference.update(status="manual_override", source=profile.get("hire_source"),
                                  observed_on=profile.get("hire_observed_on"), unit="USD/day", segment="gas_carrier")
-    return normalize_inputs(case, request.edits)
+    normalize_inputs(case, request.edits)
+    if case.get("capacity_policy") == CAPACITY_POLICY:
+        edited_limits = [side for side in ("load", "discharge")
+                         if f"ports.{side}.draft_cargo_limit_mt" in request.edits]
+        for side in edited_limits:
+            case["ports"][side].pop("draft_capacity_scope", None)
+        clear_stale_draft_limits(case, edited_limits)
+        pending = [side for side in edited_limits if case["ports"][side].get("draft_cargo_limit_mt") is not None]
+        if pending:
+            fallback = getattr(request, "vessel_class", None) or case.get("vessel_choice")
+            for side in pending:
+                choice = request.edits.get(f"ports.{side}.draft_capacity_vessel")
+                if choice is None:
+                    if fallback not in case["profiles"]:
+                        scenarios = quantities(case.get("cargo_mt"), case.get("tolerance_percent"))
+                        fallback = screen_vessel(case, scenarios)["vessel_class"]
+                    choice = fallback
+                if not isinstance(choice, str) or choice not in case["profiles"]:
+                    raise ValueError("UNSUPPORTED_COMMODITY_OR_CLASS")
+                case["ports"][side]["draft_capacity_scope"] = draft_capacity_scope(case, choice, side)
+    return case
 
 
 def fearnpulse_snapshot(root):

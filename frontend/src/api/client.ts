@@ -46,6 +46,7 @@ export type Row = {
   status?: Exclude<VesselScreen["status"], "FITS">;
   error?: string;
   cargo_mt: string;
+  freight_paying_cargo_mt?: string;
   days?: string;
   sea_days?: string;
   port_times?: Record<"load" | "discharge", { operation_days: string }>;
@@ -77,6 +78,12 @@ export type Row = {
     usable_volume_m3?: string;
     gross_tank_utilisation_pct?: string | null;
     usable_limit_utilisation_pct?: string | null;
+    requested_cargo_mt?: string;
+    total_usable_utilisation_pct?: string | null;
+    new_cargo_usable_utilisation_pct?: string | null;
+    capacity_is_provisional?: boolean;
+    binding_constraints?: string[];
+    constraints?: Record<string, string | null>;
   };
 };
 export type Assessment = {

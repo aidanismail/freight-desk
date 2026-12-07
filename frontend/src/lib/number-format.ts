@@ -27,8 +27,8 @@ export const inputPrecision: Record<string, number> = {
   "LSMGO saat berlayar (MT/hari)": 1,
   "VLSFO di pelabuhan (MT/hari)": 1,
   "LSMGO di pelabuhan (MT/hari)": 1,
-  "Alokasi berat bunker (MT)": 1,
-  "Alokasi berat constants kapal (MT)": 1,
+  "Alokasi bunker di kapal (MT)": 1,
+  "Alokasi berat nonmuatan lainnya (MT)": 1,
   "Jumlah (USD)": 1
 };
 

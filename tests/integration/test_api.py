@@ -35,6 +35,7 @@ class FreightApiTests(TestCase):
 
     def test_legacy_fd4_ammonia_recalculates_as_a_one_way_case(self):
         case = normalize_inputs(self.market_case())
+        case.pop("capacity_policy")
         profiles, sources, reference = gas_profiles(ROOT)
         ammonia = {**case, "commodity": "ammonia", "cargo_mt": "3000", "profiles": profiles,
                    "profile_source": reference, "sources": {**case["sources"], **sources},
@@ -109,9 +110,9 @@ class FreightApiTests(TestCase):
         case["distance_nm"] = None
         case["fuel"]["VLSFO"]["value"] = None
         scenarios = [
-            ({"cargo_mt": "30000"}, "Handysize", "FITS"),
-            ({"cargo_mt": "45000"}, "Supramax", "FITS"),
-            ({"cargo_mt": "30000", "stowage_factor_m3_mt": "2"}, "Supramax", "FITS"),
+            ({"cargo_mt": "30000"}, "Handysize", "PROVISIONAL"),
+            ({"cargo_mt": "45000"}, "Supramax", "PROVISIONAL"),
+            ({"cargo_mt": "30000", "stowage_factor_m3_mt": "2"}, "Supramax", "PROVISIONAL"),
             ({"cargo_mt": "70000"}, "Ultramax", "CAPACITY_FAIL"),
         ]
         with patch("pilog_cfr_dss.calculations.freight_desk._scenario", wraps=_scenario) as scenario:
@@ -164,20 +165,21 @@ class FreightApiTests(TestCase):
         self.assertEqual(Decimal(rows["nominal"]["capacity"]["limit_mt"]).quantize(Decimal("0.01")), Decimal("55026.62"))
         self.assertEqual(Decimal(rows["maximum"]["cargo_mt"]), 60500)
         self.assertEqual(rows["maximum"]["status"], "CAPACITY_FAIL")
-        self.assertEqual(result["recommendation"]["status"], "LIMIT_QUANTITY")
+        self.assertEqual(result["recommendation"]["status"], "PROVISIONAL")
+        self.assertIn("UPPER_TOLERANCE_NOT_FULLY_FEASIBLE", result["recommendation"]["reasons"])
         self.assertIn("Indikasi untuk 55.000,00 MT.", body["brief"])
         self.assertIn("(60.500,00 MT) melebihi kapasitas kapal.", body["brief"])
 
         nominal_only = self.client.post("/api/v1/evaluate", json={
             "case": case, "edits": {**edits, "tolerance_percent": "0"},
         }).json()["result"]
-        self.assertEqual(nominal_only["recommendation"]["status"], "PREPARE_OFFER")
+        self.assertEqual(nominal_only["recommendation"]["status"], "PROVISIONAL")
         self.assertEqual(nominal_only["classes"]["Supramax"]["nominal"], rows["nominal"])
 
         larger = self.client.post("/api/v1/evaluate", json={
             "case": case, "edits": edits, "vessel_class": "Ultramax",
         }).json()["result"]
-        self.assertEqual(larger["recommendation"]["status"], "PREPARE_OFFER")
+        self.assertEqual(larger["recommendation"]["status"], "PROVISIONAL")
         self.assertTrue(larger["classes"]["Ultramax"]["maximum"]["feasible"])
 
     def test_vessel_preview_waits_for_incomplete_numeric_fields(self):
@@ -266,8 +268,30 @@ class FreightApiTests(TestCase):
         })
         self.assertEqual(response.status_code, 200, response.text)
         screen = response.json()
-        self.assertEqual((screen["vessel_class"], screen["status"]), ("Ultramax", "FITS"))
+        self.assertEqual((screen["vessel_class"], screen["status"]), ("Ultramax", "PROVISIONAL"))
         self.assertEqual(Decimal(screen["limit_mt"]), 61000)
+
+    def test_new_indonesian_ports_are_available_at_both_ends(self):
+        from pilog_cfr_dss.sources.route_distance import distance, port_catalog
+
+        names = ("Bahudopi", "Morowali", "Belawan", "Panjang", "Teluk Bayur", "Semarang", "Balikpapan",
+                 "Samarinda", "Banjarmasin", "Kumai", "Pontianak", "Kendawangan", "Tarakan", "Berau (Tanjung Redeb)")
+        entries = set(port_catalog(ROOT))
+        catalog = ROOT / "data/catalogs/ports.json"
+        bontang = ("Bontang", "Indonesia")
+        for name in names:
+            with self.subTest(name=name):
+                port = (name, "Indonesia")
+                self.assertIn(port, entries)
+                out = distance(bontang, port, catalog=catalog)
+                back = distance(port, bontang, catalog=catalog)
+                self.assertGreater(Decimal(out["value"]), 0)
+                self.assertGreater(Decimal(back["value"]), 0)
+                self.assertEqual(out["source_status"], "estimated_sea_route")
+                if name in ("Samarinda", "Berau (Tanjung Redeb)"):
+                    self.assertGreater(Decimal(out["destination_approach_nm"]), 50)
+        local = distance(("Bahudopi", "Indonesia"), ("Morowali", "Indonesia"), catalog=catalog)
+        self.assertGreater(Decimal(local["value"]), 60)
 
     def test_public_terms_use_codes_without_exposing_factors(self):
         terms = self.client.get("/api/v1/catalog").json()["terms"]

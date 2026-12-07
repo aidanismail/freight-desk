@@ -10,6 +10,8 @@ INPUT_MESSAGES = {
     "INVALID_PORT_TERMS_OR_RATE": "Periksa laytime terms dan isi kapasitas muat serta bongkar lebih dari 0 MT/hari.",
     "INVALID_BULK_CAPACITY": "Periksa DWT, volume palka, dan berat yang dialokasikan untuk bunker serta perlengkapan kapal.",
     "INVALID_CARGO_CAPACITY": "Periksa DWT, kapasitas volume kapal, dan alokasi berat bunker serta perlengkapan kapal.",
+    "INVALID_CAPACITY_EVIDENCE": "Periksa format dokumen batas muat pada paket kasus.",
+    "INVALID_DWCC": "DWCC tidak boleh melebihi DWT.",
     "OFFER_CAPACITY_FAIL": "Muatan maksimum sesuai toleransi melebihi kapasitas kapal. Sesuaikan muatan atau toleransi.",
     "OFFER_CAPACITY_INPUT_REQUIRED": "Lengkapi spesifikasi kapal dan batas muat untuk memeriksa kapasitas.",
     "OFFER_COMPATIBILITY_FAIL": "Kapal atau terminal tidak sesuai untuk amonia.",

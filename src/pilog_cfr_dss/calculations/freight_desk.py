@@ -1,16 +1,16 @@
 """Deterministic dry-bulk and ammonia calculator shared by UI, CLI and matrix."""
 from decimal import Decimal, ROUND_CEILING, localcontext
 import json
-from pilog_cfr_dss.calculations.capacity import bulk_capacity, cargo_limits
+from pilog_cfr_dss.calculations.capacity import bulk_capacity, capacity_result, cargo_limits, refined_bulk_capacity
 from pilog_cfr_dss.calculations.ammonia import (
-    ammonia_capacity, gas_density, gas_hire, gas_start, has_date, positive, voyage_activities,
+    ammonia_capacity, gas_density, gas_hire, gas_start, has_date, positive, refined_ammonia_capacity, voyage_activities,
 )
 from pilog_cfr_dss.calculations.voyage_days import sea_days
 from pilog_cfr_dss.calculations.costs import daily_cost_usd
 from pilog_cfr_dss.calculations.fuel import fuel_cost_usd, sea_fuel_mt
 from pilog_cfr_dss.calculations.port_time import advance, port_duration
 from pilog_cfr_dss.models.freight_desk import (
-    AMMONIA, AMMONIA_DENSITY_MT_M3, AMMONIA_VOYAGE_SCOPE, CLASS_HIRE_FORMULAS, COMMODITIES, GAS_FORMULA,
+    AMMONIA, AMMONIA_DENSITY_MT_M3, AMMONIA_VOYAGE_SCOPE, CAPACITY_POLICY, CLASS_HIRE_FORMULAS, COMMODITIES, GAS_FORMULA,
     FULL_TOLERANCE_SELECTION, GAS_FILL_FRACTION, GAS_FORMULAS, GRADES, SCHEMA, is_current_gas,
     supports_full_tolerance_selection, terms_catalog, vessel_families,
 )
@@ -47,7 +47,9 @@ def ammonia_volume_limit(profile):
     return tank, limit
 
 
-def cargo_capacity(case, profile, quantity):
+def cargo_capacity(case, profile, quantity, family=None):
+    if case.get("capacity_policy") == CAPACITY_POLICY and case.get("commodity") != AMMONIA:
+        return refined_bulk_capacity(case, family, profile, quantity, number(case["stowage_factor_m3_mt"], "SF"))
     drafts = [case["ports"][side]["draft_limit_m"] for side in ("load", "discharge")]
     if case.get("commodity") == AMMONIA:
         tank, _ = ammonia_volume_limit(profile)
@@ -59,6 +61,14 @@ def cargo_capacity(case, profile, quantity):
 
 
 def screen_nominal_vessel(case, quantity, vessel_class="auto"):
+    if case.get("capacity_policy") == CAPACITY_POLICY:
+        families = vessel_families(case) if vessel_class == "auto" else (vessel_class,)
+        candidates = {family: capacity_screen(case, family, quantity) for family in families}
+        first_fit = next((family for family, cap in candidates.items() if cap["feasible"]), None)
+        selected = first_fit or gas_diagnostic_candidate(candidates)
+        cap = candidates[selected]
+        return {"vessel_class": selected, "status": cap["status"], "limit_mt": cap["limit_mt"],
+                "smallest_nominal_fit": first_fit, "candidates": candidates}
     if is_current_gas(case):
         families = vessel_families(case) if vessel_class == "auto" else (vessel_class,)
         candidates = {family: gas_screen(case, family, quantity) for family in families}
@@ -99,6 +109,8 @@ def screen_vessel(case, qs, vessel_class="auto"):
         return screen_nominal_vessel(case, qs["nominal"], vessel_class)
 
     def check(family, quantity):
+        if case.get("capacity_policy") == CAPACITY_POLICY:
+            return capacity_screen(case, family, quantity)
         if is_current_gas(case):
             return gas_screen(case, family, quantity)
         try:
@@ -132,9 +144,15 @@ def _scenario(case, family, profile, quantity, prices):
         if quantity > limit:
             return {"vessel_class": family, "cargo_mt": quantity, "feasible": False, "ledger": [],
                     "status": "CAPACITY_FAIL", "capacity": {"limit_mt": limit, "excess_mt": quantity - limit}}
-    cap = cargo_capacity(case, profile, quantity)
+    refined = case.get("capacity_policy") == CAPACITY_POLICY
+    cap = capacity_screen(case, family, quantity) if refined else cargo_capacity(case, profile, quantity)
     result = {"vessel_class": family, "cargo_mt": quantity, "capacity": cap,
-              "feasible": cap["feasible"], "ledger": [], "status": "CAPACITY_FAIL" if not cap["feasible"] else "CALCULATED"}
+              "feasible": cap["feasible"], "ledger": [],
+              "status": cap["status"] if refined else "CAPACITY_FAIL" if not cap["feasible"] else "CALCULATED"}
+    if refined and cap["status"] == "INPUT_ERROR":
+        result["error"] = cap.get("error") or "OFFER_CAPACITY_INPUT_REQUIRED"
+    if refined:
+        result.update(requested_cargo_mt=quantity, freight_paying_cargo_mt=None)
     if not cap["feasible"]:
         return result
     hire = number(profile["hire_usd_day"] if case["formula_version"] in CLASS_HIRE_FORMULAS else case["hire_usd_day"],
@@ -218,10 +236,14 @@ def summarize(result, ledger, payable, case, hire, sailing_days, dates, port_tim
                   bunker_usd=sum((x["bunker_usd"] for x in ledger), ZERO),
                   port_da_usd=sum((x["port_da_usd"] for x in ledger), ZERO),
                   other_usd=extra)
+    if case.get("capacity_policy") == CAPACITY_POLICY:
+        result.update(requested_cargo_mt=result["cargo_mt"], freight_paying_cargo_mt=payable)
     return result
 
 
 def gas_screen(case, family, quantity):
+    if case.get("capacity_policy") == CAPACITY_POLICY:
+        return capacity_screen(case, family, quantity)
     try:
         return ammonia_capacity(case, case["profiles"][family], quantity)
     except (ValueError, KeyError, TypeError) as error:
@@ -237,11 +259,22 @@ def gas_screen(case, family, quantity):
                 "draft_method": "documented_cargo_capacity", "error": str(error)}
 
 
+def capacity_screen(case, family, quantity):
+    try:
+        profile = case["profiles"][family]
+        return (refined_ammonia_capacity(case, family, profile, quantity) if is_current_gas(case) else
+                cargo_capacity(case, profile, quantity, family))
+    except (ValueError, KeyError, TypeError) as error:
+        return {**capacity_result(quantity, None, {}, {}, []), "error": str(error)}
+
+
 def gas_scenario(case, family, quantity):
     cap = gas_screen(case, family, quantity)
     result = {"vessel_class": family, "cargo_mt": quantity, "capacity": cap, "ledger": [],
               "feasible": False, "status": cap["status"], "commercial": None,
               "freight_usd_mt": None, "minimum_offer_usd_mt": None}
+    if case.get("capacity_policy") == CAPACITY_POLICY:
+        result.update(requested_cargo_mt=quantity, freight_paying_cargo_mt=None)
     if not cap["feasible"]:
         if cap["status"] == "INPUT_ERROR":
             result["error"] = cap.get("error") or "GAS_CAPACITY_INPUT_REQUIRED:" + ", ".join(cap["missing_inputs"])
@@ -348,6 +381,9 @@ def validate_case_structure(case):
         raise ValueError("UNSUPPORTED_COMMODITY_OR_CLASS")
     if case.get("vessel_selection_policy") not in (None, FULL_TOLERANCE_SELECTION):
         raise ValueError("INVALID_VESSEL_SELECTION_POLICY")
+    if case.get("capacity_policy") is not None and (
+            case.get("capacity_policy") != CAPACITY_POLICY or not supports_full_tolerance_selection(case)):
+        raise ValueError("INVALID_CAPACITY_POLICY")
     for port in case["ports"].values():
         if not all(isinstance(port.get(key), str) and port[key] for key in ("name", "country")):
             raise ValueError("INVALID_PORT_STRUCTURE")

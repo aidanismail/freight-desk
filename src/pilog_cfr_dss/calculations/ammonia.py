@@ -3,6 +3,9 @@ from datetime import date, timezone
 from decimal import Decimal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from pilog_cfr_dss.calculations.capacity import (
+    capacity_result, evidence_matches, optional_amount, optional_record, weight_and_draft_constraints,
+)
 from pilog_cfr_dss.calculations.port_time import DAY, advance, calendar_duration, seconds
 from pilog_cfr_dss.calculations.voyage_days import sea_days
 from pilog_cfr_dss.models.freight_desk import GRADES, TERMS
@@ -18,13 +21,6 @@ def positive(value, key):
     if result <= 0:
         raise ValueError("INVALID_RANGE:" + key)
     return result
-
-
-def optional_amount(fields, key, *, greater_than_zero=False):
-    value = fields.get(key)
-    if value in (None, ""):
-        return None
-    return positive(value, key) if greater_than_zero else number(value, key, ZERO)
 
 
 def gas_density(case):
@@ -57,9 +53,7 @@ def compatibility(fields):
     return state
 
 
-def ammonia_capacity(case, profile, cargo):
-    density = gas_density(case)
-    required = cargo / density
+def tank_capacity_inputs(profile):
     tank = optional_amount(profile, "tank_m3", greater_than_zero=True)
     fill_basis = profile.get("tank_volume_basis")
     if fill_basis not in ("geometric", "usable"):
@@ -74,6 +68,13 @@ def ammonia_capacity(case, profile, cargo):
     if doc_basis not in ("net", "gross_with_heel", "unverified"):
         raise ValueError("INVALID_DOCUMENTED_LIMIT_BASIS")
     doc = optional_amount(profile, "ammonia_cargo_limit_mt")
+    return tank, fill_basis, fill, gross_tank, usable, heel, doc_basis, doc
+
+
+def ammonia_capacity(case, profile, cargo):
+    density = gas_density(case)
+    required = cargo / density
+    tank, fill_basis, fill, gross_tank, usable, heel, doc_basis, doc = tank_capacity_inputs(profile)
     dwt = optional_amount(profile, "dwt_mt", greater_than_zero=True)
     dwcc = optional_amount(profile, "dwcc_mt")
     allowance = optional_amount(profile, "non_cargo_allowance_mt")
@@ -137,6 +138,75 @@ def ammonia_capacity(case, profile, cargo):
         "tank_basis_reference": profile.get("tank_basis_reference"),
         "documented_limit_basis": doc_basis, "draft_method": "documented_cargo_capacity",
     }
+
+
+def refined_ammonia_capacity(case, family, profile, cargo):
+    density = gas_density(case)
+    required = cargo / density
+    _, fill_basis, fill, gross_tank, usable, heel, doc_basis, doc = tank_capacity_inputs(profile)
+    evidence = optional_record(profile, "capacity_evidence")
+    loading = optional_record(evidence, "tank_loading")
+    approved_loading = (usable is not None and
+                        evidence_matches(loading, "approved_matching_condition", "nh3_loading") and
+                        optional_amount(loading, "density_mt_m3") == density and
+                        optional_amount(loading, "tank_m3") == (gross_tank if fill_basis == "geometric" else usable) and
+                        loading.get("tank_volume_basis") == fill_basis and
+                        (fill_basis == "usable" or optional_amount(loading, "usable_tank_fraction") == fill))
+    heel_data = optional_record(evidence, "heel_density")
+    heel_density = optional_amount(heel_data, "density_mt_m3", greater_than_zero=True)
+    same_density = heel_density is None or heel_density == density
+    heel_volume = ZERO if heel == ZERO else heel / density if heel is not None and same_density else None
+    occupied = required + heel_volume if heel_volume is not None else None
+    volume_mt = usable * density - (heel if heel_volume is not None else ZERO) if usable is not None else None
+    documented = doc - (heel or ZERO) if doc is not None and doc_basis == "gross_with_heel" else doc
+    doc_data = optional_record(evidence, "documented_cargo")
+    documented_verified = (documented is not None and doc_basis != "unverified" and
+                           evidence_matches(doc_data, "owner_confirmed", "nh3_loading") and
+                           optional_amount(doc_data, "limit_mt") == doc and doc_data.get("basis") == doc_basis and
+                           (doc_basis == "net" or heel is not None))
+
+    weights, statuses, unresolved, methods = weight_and_draft_constraints(case, profile, family, gas=True)
+    approved = {"VESSEL_NH3": compatibility(profile),
+                "TERMINAL_LOAD": compatibility(case["ports"]["load"]),
+                "TERMINAL_DISCHARGE": compatibility(case["ports"]["discharge"])}
+    unresolved += [key for key, value in approved.items() if value == "unverified"]
+    if heel is None:
+        unresolved.append("HEEL")
+    elif heel and (not same_density or not evidence_matches(heel_data, "owner_confirmed", "nh3_loading")
+                   or heel_density is None):
+        unresolved.append("HEEL_DENSITY")
+    if not approved_loading:
+        unresolved.append("TANK_BASIS" if usable is not None else "TANK_CAPACITY")
+    if documented is not None and not documented_verified:
+        unresolved.append("DOCUMENTED_LIMIT_BASIS")
+    bounds = {"VOLUME": volume_mt, **weights, "DOCUMENTED_CARGO_LIMIT": documented}
+    statuses["VOLUME"] = ("NOT_MODELLED" if usable is None else
+                          "PASS" if approved_loading and heel_volume is not None and "HEEL_DENSITY" not in unresolved
+                          else "INDICATIVE_PASS")
+    if documented is not None:
+        statuses["DOCUMENTED_CARGO_LIMIT"] = "PASS" if documented_verified else "INDICATIVE_PASS"
+    result = capacity_result(cargo, required, bounds, statuses, unresolved,
+                             essential_missing=("tank_m3_or_documented_limit",) if usable is None and doc is None else (),
+                             incompatible="incompatible" in approved.values())
+    result["checks"].extend({"code": key, "status": {"incompatible": "FAIL", "verified": "PASS",
+                             "unverified": "UNVERIFIED"}[value], "limit_mt": None} for key, value in approved.items())
+
+    def utilization(volume, denominator):
+        return 100 * volume / denominator if volume is not None and denominator is not None else None
+
+    new_gross = utilization(required, gross_tank)
+    new_usable = utilization(required, usable)
+    loading_status = "approved_matching_condition" if approved_loading else "planning_estimate" if usable is not None else "unknown"
+    return {**result, "new_cargo_volume_m3": required, "heel_volume_m3": heel_volume,
+            "total_occupied_volume_m3": occupied, "tank_gross_m3": gross_tank, "usable_volume_m3": usable,
+            "density_mt_m3": density, "usable_tank_fraction": fill if fill_basis == "geometric" else None,
+            "fill_basis": fill_basis, "tank_loading_basis_status": loading_status,
+            "gross_tank_utilisation_pct": new_gross, "usable_limit_utilisation_pct": new_usable,
+            "hold_utilisation_percent": new_usable, "new_cargo_usable_utilisation_pct": new_usable,
+            "total_usable_utilisation_pct": utilization(occupied, usable),
+            "total_gross_utilisation_pct": utilization(occupied, gross_tank),
+            "compatibility": approved, "retained_heel_mt": heel, "draft_methods": methods,
+            "tank_basis_reference": profile.get("tank_basis_reference"), "documented_limit_basis": doc_basis}
 
 
 def transfer_days(port, quantity, density, start, *, segments=None):
