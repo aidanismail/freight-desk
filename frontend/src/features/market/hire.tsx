@@ -14,8 +14,8 @@ const PROFILE: [string, string][] = [
   ["sea_lsmgo_mt_day", "LSMGO saat berlayar (MT/hari)"],
   ["port_vlsfo_mt_day", "VLSFO di pelabuhan (MT/hari)"],
   ["port_lsmgo_mt_day", "LSMGO di pelabuhan (MT/hari)"],
-  ["bunkers_allowance_mt", "Alokasi berat bunker (MT)"],
-  ["constants_allowance_mt", "Alokasi berat constants kapal (MT)"]
+  ["bunkers_allowance_mt", "Alokasi bunker di kapal (MT)"],
+  ["constants_allowance_mt", "Alokasi berat nonmuatan lainnya (MT)"]
 ];
 const GAS_PROFILE: [string, string][] = [
   ["tank_m3", "Volume tangki (m³)"],
@@ -89,7 +89,11 @@ export function Hire({
   const portDraftEntered = ["load", "discharge"].some(side => get(`ports.${side}.draft_limit_m`) != null);
   const vessel = (caseData.profile_source as { vessels?: Record<string, string> }).vessels?.[family];
   const specRequired = (key: string) => {
-    if (currentGas) return !["dwt_mt", "dwcc_mt", "ammonia_cargo_limit_mt"].includes(key);
+    if (currentGas) return !["dwt_mt", "dwcc_mt", "ammonia_cargo_limit_mt"].includes(key) &&
+      !(key === "tank_m3" && caseData.capacity_policy === "CAP.2" &&
+        get(`profiles.${family}.ammonia_cargo_limit_mt`) != null);
+    if (caseData.capacity_policy === "CAP.2" &&
+        ["dwt_mt", "bunkers_allowance_mt", "constants_allowance_mt", "summer_draft_m", "tpc_mt_cm"].includes(key)) return false;
     return portDraftEntered || !["summer_draft_m", "tpc_mt_cm"].includes(key);
   };
   return (
@@ -129,8 +133,11 @@ export function Hire({
         <summary>Spesifikasi dan konsumsi bahan bakar</summary>
         {usesActivityRates && <p className="mb-3 text-sm text-pilog-muted">Konsumsi pelabuhan mengikuti rincian pada paket kasus.</p>}
         <div className="form-grid grid grid-cols-1 gap-3.5 min-[420px]:grid-cols-2 lg:grid-cols-3 [&>*]:min-w-0">
-          {fields.map(([key, label]) => field(`profiles.${family}.${key}`, label, specRequired(key)))}
+        {fields.map(([key, label]) => field(`profiles.${family}.${key}`, label, specRequired(key)))}
         </div>
+        {!isGas && <p className="mt-2 text-xs text-pilog-muted">
+          Alokasi bunker adalah bahan bakar di kapal. Berat nonmuatan lainnya mencakup air tawar, perbekalan, dan ballast yang tersisa.
+        </p>}
       </details>
     </section>
   );

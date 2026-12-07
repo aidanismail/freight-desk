@@ -184,7 +184,7 @@ export function App() {
     (Number.isFinite(cargoVolumeInput) && cargoVolumeInput > 0);
   const capacityInput =
     caseData && cargoReady && cargoVolumeReady
-      ? currentGas ? JSON.stringify({
+      ? (currentGas || caseData.capacity_policy === "CAP.2") ? JSON.stringify({
           vessel_class: vesselChoice ?? "auto",
           use_full_tolerance: true,
           case: caseData,
@@ -257,7 +257,14 @@ export function App() {
   }, []);
 
   function edit(path: string, value: unknown) {
-    setEdits((prev) => ({ ...prev, [path]: value }));
+    const draftSide = path.match(/^ports\.(load|discharge)\.draft_cargo_limit_mt$/)?.[1];
+    const draftVessel = vesselChoice ?? vesselPreview?.screen?.vessel_class ?? caseData?.vessel_choice;
+    setEdits((prev) => ({
+      ...prev, [path]: value,
+      ...(caseData?.capacity_policy === "CAP.2" && draftSide && {
+        [`ports.${draftSide}.draft_capacity_vessel`]: value == null ? null : draftVessel
+      })
+    }));
     if (path === "cargo_mt" || path === "tolerance_percent" || path === "stowage_factor_m3_mt" || path === "gas.density_mt_m3" ||
         path.endsWith(".draft_limit_m") ||
         (path.startsWith("profiles.") && capacityFields.some(field => path.endsWith(`.${field}`))))

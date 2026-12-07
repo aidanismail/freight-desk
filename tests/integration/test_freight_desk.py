@@ -240,7 +240,8 @@ class FreightIntegrationTests(unittest.TestCase):
         self.assertIn("Isi tarif jual",text)
         c=deepcopy(self.case);c["selling_freight_usd_mt"]="1"
         result=evaluate(c)
-        self.assertEqual(result["recommendation"]["status"],"REPRICE")
+        self.assertEqual(result["recommendation"]["status"],"PROVISIONAL")
+        self.assertIn("SELLING_RATE_BELOW_MODELED_COST", result["recommendation"]["reasons"])
         self.assertIn("Naikkan minimal",commercial_brief(result))
 
     def test_recommendation_upper_limit_all_fail_and_tie(self):

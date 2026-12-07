@@ -15,6 +15,7 @@ GOLDEN = loads((ROOT / "tests/fixtures/ammonia_fd5_golden.json").read_text(encod
 
 def draft():
     case = default_case(ROOT, {"tc_rates": {}, "bunkers": {}, "fetched_at": None}, {})
+    case.pop("capacity_policy")  # Replay the historical FD.5 fixture policy.
     set_commodity(case, "ammonia", ROOT)
     return case
 

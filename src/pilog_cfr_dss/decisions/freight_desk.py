@@ -40,6 +40,14 @@ def recommend(result):
     if incomplete:
         reasons.append("VESSEL_INPUT_INCOMPLETE")
         action += " Lengkapi input " + " / ".join(incomplete) + " untuk membandingkan kelas kapal."
+    if any(row["capacity"].get("capacity_is_provisional") for row in winners):
+        reasons.append("CAPACITY_ASSUMPTIONS_UNVERIFIED")
+        action = "Gunakan indikasi sebagai estimasi awal. Konfirmasi batas muat dengan pemilik kapal dan terminal sebelum menawarkan."
+        if negative:
+            action += " Tarif jual perlu dinaikkan atau biaya voyage ditinjau."
+        if limited:
+            action += limit_action
+        return {"action": action, "status": "PROVISIONAL", "selected": names, "reasons": reasons}
     if result["formula_version"] == "FD.5" and any(row["status"] == "PROVISIONAL" for row in winners):
         reasons.append("GAS_COMPATIBILITY_OR_CAPACITY_UNVERIFIED")
         action = "Gunakan indikasi untuk estimasi awal. Konfirmasi batas muat dan kompatibilitas kapal serta terminal sebelum menawarkan."
