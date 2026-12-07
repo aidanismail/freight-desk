@@ -4,6 +4,12 @@ def recommend(result):
     feasible = [row for row in nominal if row["feasible"]]
     incomplete = [row["vessel_class"] for row in nominal if row["status"] == "INPUT_ERROR"]
     if not feasible:
+        errors = {row.get("error") for row in nominal}
+        for code, action in (
+                ("FFA_OUTSIDE_HORIZON", "Pilih laycan dalam batas tiga bulan untuk memakai estimasi FFA."),
+                ("FFA_MONTH_UNAVAILABLE", "Quote FFA bulanan belum tersedia. Coba perbarui data pasar.")):
+            if code in errors:
+                return {"action": action, "status": "REVISE", "selected": [], "reasons": [code]}
         if incomplete:
             return {"action": "Lengkapi input kapal untuk menghitung freight.",
                     "status": "REVISE", "selected": [], "reasons": ["VESSEL_INPUT_INCOMPLETE"]}

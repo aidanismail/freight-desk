@@ -3,6 +3,7 @@ import { Input } from "../../components/fields";
 import { fmt } from "../../lib/number-format";
 import { cn } from "../../lib/utils";
 import type { Edit } from "../voyage/inputs";
+import { ffaRate } from "../commercial-brief/forward-curve";
 
 const PROFILE: [string, string][] = [
   ["dwt_mt", "DWT (MT)"],
@@ -85,6 +86,9 @@ export function Hire({
     hireSource.provider === "FreightX" && hireSource.source_url === "https://freightx.gr/reports/"
     ? hireSource.source_url : undefined;
   const candidate = screen?.candidates?.[family] ?? (screen?.vessel_class === family ? screen : undefined);
+  const forward = screen?.vessel_class === family ? screen.forward : null;
+  const forwardActive = forward?.status === "applied";
+  const forwardUnavailable = forward?.status === "missing" || forward?.status === "outside_horizon";
   const fits = candidate?.status === "FITS" || candidate?.status === "PROVISIONAL" || candidate?.status === "CALCULATED";
   const portDraftEntered = ["load", "discharge"].some(side => get(`ports.${side}.draft_limit_m`) != null);
   const vessel = (caseData.profile_source as { vessels?: Record<string, string> }).vessels?.[family];
@@ -103,12 +107,21 @@ export function Hire({
         "mb-3 max-w-sm space-y-1.5",
         fits && "[&_label]:text-lg [&_label]:font-bold [&_label]:text-pilog-primary"
       )}>
-        {field(hirePath, `${family} (USD/hari)`, true)}
-        <small className="block">{freightxLink ? (
+        {forwardActive || forwardUnavailable
+          ? <Input label={`${family} (USD/hari)`} disabled
+              value={forward?.selected?.usd_day ? ffaRate(forward.selected.usd_day) : ""} change={() => undefined} />
+          : field(hirePath, `${family} (USD/hari)`, true)}
+        {forwardActive ? <small className="block">
+          FFA {forward.selected?.month} · {forward.selected?.provider} · {forward.selected?.series}
+          {forward.proxy && " · Proxy Ultramax"}{forward.selected?.cached && " · Data tersimpan"}
+        </small> : forwardUnavailable ? <small className="block text-pilog-danger" role="status">
+          {forward.status === "outside_horizon" ? "Laycan di luar batas tiga bulan untuk FFA." :
+            "Quote bulanan FFA untuk laycan belum tersedia."}
+        </small> : <small className="block">{freightxLink ? (
           <a href={freightxLink} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-pilog-primary">
             {sourceDescription(hirePath)}
           </a>
-        ) : sourceDescription(hirePath)}</small>
+        ) : sourceDescription(hirePath)}</small>}
         {currentGas && vessel && <small className="block">Profil kapal · {vessel}</small>}
         {isGas && !currentGas && caseData.market_snapshot?.gas_rates?.[family] && (
           <small className="block">Fearnpulse LPG · USD {fmt(caseData.market_snapshot.gas_rates[family].value, 0)}/bulan

@@ -537,7 +537,7 @@ def apply_hire_benchmark(case, snapshot, *, preserve_replay=False):
     if (not snapshot or snapshot.get("provider") != "FreightX" or case["commodity"] == AMMONIA
             or case["formula_version"] not in CLASS_HIRE_FORMULAS):
         return
-    case["hire_snapshot"] = snapshot
+    case["hire_snapshot"] = {key: value for key, value in snapshot.items() if key != "ffa_curve"}
     for family, profile in case["profiles"].items():
         path = f"profiles.{family}.hire_usd_day"
         source = case["sources"].get(path, {})

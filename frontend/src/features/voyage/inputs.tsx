@@ -101,6 +101,8 @@ export function Voyage({
         <div className="form-grid grid grid-cols-1 gap-3.5 min-[480px]:grid-cols-2">
           {field("distance_nm", "Jarak laut (NM)")}
           {field("selling_freight_usd_mt", "Tarif jual freight (USD/MT)", true)}
+          {!isGas && <Input label="Tanggal awal laycan" type="date" optional
+            value={get("laycan_on")} change={value => edit("laycan_on", value || null)} />}
         </div>
         {get("distance_nm") == null && (
           <p className="mt-2 mb-3.5 rounded-md bg-pilog-notice px-3.5 py-2.5">
