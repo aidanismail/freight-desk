@@ -8,6 +8,7 @@ from pathlib import Path
 from re import fullmatch
 from threading import Lock
 from typing import Literal
+from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
@@ -15,16 +16,18 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from pilog_cfr_dss.application.freight_desk import (
-    apply_gas_hire_estimates, apply_hire_benchmark, case_name, change_case_port, default_case, evaluate, export_case,
+    apply_gas_hire_estimates, apply_hire_benchmark, case_name, change_case_port, clear_stale_draft_limits, default_case, evaluate, export_case,
     fill_ammonia_planning_defaults, fork_current_gas,
     fork_with_current_dry_profiles, import_case, matrix,
     override, select_terms, serializable, set_commodity, sync_bunker, sync_fearnpulse, update_route,
 )
 from pilog_cfr_dss.calculations.ammonia import gas_density
+from pilog_cfr_dss.calculations.capacity import draft_capacity_scope
+from pilog_cfr_dss.calculations.forward_hire import forward_hire, laycan_date
 from pilog_cfr_dss.calculations.freight_desk import quantities, screen_vessel
 from pilog_cfr_dss.calculations.port_time import working_windows
 from pilog_cfr_dss.models.freight_desk import (
-    AMMONIA, AMMONIA_VOYAGE_SCOPE, COMMODITIES, DRY_VESSELS, FORMULA, FULL_TOLERANCE_SELECTION, GAS_FORMULA, SCHEMA, TERMS, VESSEL_CLASSES,
+    AMMONIA, AMMONIA_VOYAGE_SCOPE, CAPACITY_POLICY, COMMODITIES, DRY_VESSELS, FORMULA, FULL_TOLERANCE_SELECTION, GAS_FORMULA, SCHEMA, TERMS, VESSEL_CLASSES,
     is_current_gas, supports_full_tolerance_selection, terms_label, vessel_families,
 )
 from pilog_cfr_dss.reporting.commercial_brief import commercial_brief
@@ -32,6 +35,7 @@ from pilog_cfr_dss.reporting.formatting import input_message
 from pilog_cfr_dss.sources.baltic_profiles import URL as BALTIC_URL, verify_benchmarks
 from pilog_cfr_dss.sources.fertilizer_reports import market_context
 from pilog_cfr_dss.sources.fearnpulse import fetch_snapshot, latest_saved, save_runtime_snapshot, snapshot_order
+from pilog_cfr_dss.sources.ffa import refresh_ifchor
 from pilog_cfr_dss.sources.route_distance import port_catalog
 from pilog_cfr_dss.sources.freightx import latest_report, refresh_report, snapshot_order as hire_order
 from pilog_cfr_dss.sources.shipandbunker import (
@@ -130,6 +134,8 @@ class EvaluationRequest(CaseRequest):
 
 
 def can_edit(case, path):
+    if path == "laycan_on":
+        return True
     keys = path.split(".")
     if keys[0] in ("ports", "profiles"):
         if len(keys) != 3 or keys[1] not in case[keys[0]]:
@@ -161,6 +167,9 @@ def editable_case(request, root=ROOT):
     for path, value in request.edits.items():
         if path in {"risk_assessment", "commodity"}:
             continue
+        if case.get("capacity_policy") == CAPACITY_POLICY and path in (
+                "ports.load.draft_capacity_vessel", "ports.discharge.draft_capacity_vessel"):
+            continue  # Scope for an accompanying draft limit edit, not a case field.
         if path == "case_name":
             name = case_name(value)
             if name:
@@ -199,6 +208,9 @@ def editable_case(request, root=ROOT):
             override(case, path, value, force=path.endswith(".hire_usd_day"))
     if "commodity" in request.edits:
         set_commodity(case, request.edits["commodity"], root)
+    if "laycan_on" in request.edits:
+        laycan_date(case)
+        case.setdefault("ffa_market", {"valuation_on": datetime.now(ZoneInfo("Asia/Jakarta")).date().isoformat()})
     if is_current_gas(case):
         for family, profile in case["profiles"].items():
             path = f"profiles.{family}.hire_usd_day"
@@ -215,7 +227,27 @@ def editable_case(request, root=ROOT):
                     reference.pop(key, None)
                 reference.update(status="manual_override", source=profile.get("hire_source"),
                                  observed_on=profile.get("hire_observed_on"), unit="USD/day", segment="gas_carrier")
-    return normalize_inputs(case, request.edits)
+    normalize_inputs(case, request.edits)
+    if case.get("capacity_policy") == CAPACITY_POLICY:
+        edited_limits = [side for side in ("load", "discharge")
+                         if f"ports.{side}.draft_cargo_limit_mt" in request.edits]
+        for side in edited_limits:
+            case["ports"][side].pop("draft_capacity_scope", None)
+        clear_stale_draft_limits(case, edited_limits)
+        pending = [side for side in edited_limits if case["ports"][side].get("draft_cargo_limit_mt") is not None]
+        if pending:
+            fallback = getattr(request, "vessel_class", None) or case.get("vessel_choice")
+            for side in pending:
+                choice = request.edits.get(f"ports.{side}.draft_capacity_vessel")
+                if choice is None:
+                    if fallback not in case["profiles"]:
+                        scenarios = quantities(case.get("cargo_mt"), case.get("tolerance_percent"))
+                        fallback = screen_vessel(case, scenarios)["vessel_class"]
+                    choice = fallback
+                if not isinstance(choice, str) or choice not in case["profiles"]:
+                    raise ValueError("UNSUPPORTED_COMMODITY_OR_CLASS")
+                case["ports"][side]["draft_capacity_scope"] = draft_capacity_scope(case, choice, side)
+    return case
 
 
 def fearnpulse_snapshot(root):
@@ -263,7 +295,8 @@ def bunker_snapshot(root, market, *, allow_network=True):
 
 
 def update_bunker_for_route(case, lookup, *, preserve_previous=False):
-    if all(case["sources"].get(f"fuel.{grade}.value", {}).get("status") == "manual_override" for grade in GRADES):
+    if not preserve_previous and all(case["sources"].get(f"fuel.{grade}.value", {}).get("status") == "manual_override"
+                                     for grade in GRADES):
         return
     market, basis = route_market(case["ports"]["load"], case["ports"]["discharge"])
     snapshot = {**lookup(market), "basis": basis}
@@ -291,18 +324,41 @@ def baltic_status():
 
 
 def applied_market_prices(case):
+    def hire(family, profile):
+        forward = forward_hire(case, family) or {}
+        if forward.get("status") == "applied":
+            return forward["selected"]["usd_day"]
+        if forward.get("status") in ("outside_horizon", "missing"):
+            return None
+        return profile.get("hire_usd_day")
     return (
         tuple(case["fuel"][grade].get("value") for grade in GRADES),
-        tuple(profile.get("hire_usd_day") for profile in case["profiles"].values()),
+        tuple(hire(family, profile) for family, profile in case["profiles"].items()),
     )
 
 
+def sync_forward_market(case, freightx, ifchor, checked_at):
+    previous = case.get("ffa_market") or {}
+    market = {"valuation_on": checked_at.astimezone(ZoneInfo("Asia/Jakarta")).date().isoformat(),
+              "checked_at": checked_at.isoformat()}
+    for key, current in (("freightx", (freightx or {}).get("ffa_curve")), ("ifchor", ifchor)):
+        saved = previous.get(key)
+        if saved and (not current or saved["observed_on"] > current["observed_on"]):
+            market[key] = {**saved, "cached": True}
+        elif current:
+            market[key] = {**current, "cached": (bool(current.get("cached")) or
+                           datetime.fromisoformat(current["fetched_at"]) < checked_at)}
+    case["ffa_market"] = market
+
+
 def refresh_case_market(case, root):
-    with ThreadPoolExecutor(max_workers=3) as pool:
+    checked_at = datetime.now(timezone.utc)
+    with ThreadPoolExecutor(max_workers=4) as pool:
         market = pool.submit(fearnpulse_snapshot, root)
         dry = case["commodity"] != AMMONIA
         baltic = pool.submit(baltic_status) if dry else None
         hire = pool.submit(refresh_report, root) if dry else None
+        ffa = pool.submit(refresh_ifchor, root, checked_at) if dry else None
         update_bunker_for_route(case, lambda hub: bunker_snapshot(root, hub), preserve_previous=True)
         snapshot, fallback = market.result()
         previous = case.get("market_snapshot", {})
@@ -315,6 +371,7 @@ def refresh_case_market(case, root):
             saved = case.get("hire_snapshot")
             if spot_hire and hire_order(spot_hire) >= hire_order(saved):
                 apply_hire_benchmark(case, spot_hire, preserve_replay=True)
+            sync_forward_market(case, spot_hire, ffa.result(), checked_at)
             case["profile_source"]["live_verification"] = baltic.result()
         else:
             apply_gas_hire_estimates(case, root)
@@ -363,6 +420,7 @@ def create_app(root=ROOT):
         case, fallback = refresh_case_market(case, root)
         return {"case": serializable(case), "market_fallback": fallback,
                 "prices_changed": prices != applied_market_prices(case),
+                "forward": {family: forward_hire(case, family) for family in case["profiles"]},
                 "market": serializable(market_context(case))}
 
     @app.post("/api/v1/cases/commodity")
@@ -436,6 +494,7 @@ def create_app(root=ROOT):
             result["eligible_vessels"] = eligible_vessels
         market = market_context(result["case"])
         return {"case": serializable(result["case"]), "result": serializable(result),
+                "forward": forward_hire(result["case"], result.get("vessel_class") or next(iter(result["classes"]))),
                 "brief": commercial_brief(result, market), "market": serializable(market), "package_format": SCHEMA,
                 "forked": fork}
 
@@ -452,7 +511,9 @@ def create_app(root=ROOT):
             return None
         if stowage_factor <= 0:
             return None
-        return serializable(screen_vessel(case, scenarios, payload.vessel_class or "auto"))
+        screened = screen_vessel(case, scenarios, payload.vessel_class or "auto")
+        screened["forward"] = forward_hire(case, screened["vessel_class"])
+        return serializable(screened)
 
     @app.post("/api/v1/matrix")
     def spread(payload: MatrixRequest):

@@ -28,7 +28,8 @@ export default function BriefContent({ brief, latestFearnpulse }: {
     <div className="text-sm [&_h2]:mt-6 [&_h2]:mb-2 [&_h2]:text-base [&_h3]:mt-4 [&_h3]:mb-2 [&_p]:my-1.5 [&_p]:leading-relaxed [&_li]:leading-relaxed [&_p]:wrap-anywhere [&_li]:wrap-anywhere [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_a]:text-pilog-action [&_a]:underline">
       <details>
         <summary>Analisis komersial</summary>
-        <BriefMarkdown text={body.replace(/\n## Pembanding pasar\n[\s\S]*?(?=\n## |$)/, "")} />
+        <BriefMarkdown text={body.replace(/\n## Pembanding pasar\n[\s\S]*?(?=\n## |$)/, "")
+          .replace(/\n### Kurva FFA[^\n]*\n[\s\S]*?(?=\n#{2,3} |$)/g, "")} />
       </details>
       {sources && <details>
         <summary>Sumber dan waktu</summary>

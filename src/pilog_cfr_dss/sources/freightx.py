@@ -9,6 +9,8 @@ from uuid import uuid4
 
 import requests
 
+from pilog_cfr_dss.sources.ffa import parse_freightx_forward
+
 
 REPORT_URL = "https://freightx.gr/reports/"
 RUNTIME_REPORTS = "runtime/freightx"
@@ -180,7 +182,19 @@ def fetch_report():
             body.extend(chunk)
             if len(body) > MAX_BYTES:
                 raise ValueError("Halaman FreightX melebihi batas ukuran.")
-    return parse_report(body.decode("utf-8"), datetime.now(timezone.utc))
+    html = body.decode("utf-8")
+    now = datetime.now(timezone.utc)
+    try:
+        curve = {**parse_freightx_forward(html, now), "source_sha256": sha256(body).hexdigest()}
+    except (ValueError, TypeError, AttributeError):
+        curve = None
+    try:
+        snapshot = parse_report(html, now)
+    except (ValueError, KeyError, TypeError, AttributeError):
+        if curve is None:
+            raise
+        snapshot = {}
+    return {**snapshot, "ffa_curve": curve} if curve else snapshot
 
 
 def refresh_report(root):
@@ -190,8 +204,16 @@ def refresh_report(root):
         return latest_report(root)
     with CACHE_LOCK:
         cached = latest_report(root)
+        curve = snapshot.get("ffa_curve")
         if snapshot_order(cached) > snapshot_order(snapshot):
-            return cached
+            snapshot = {**cached}
+        saved_curve = (cached or {}).get("ffa_curve")
+        if saved_curve and (not curve or saved_curve["observed_on"] > curve["observed_on"]):
+            curve = {**saved_curve, "cached": True}
+        if curve:
+            snapshot["ffa_curve"] = curve
+        if not snapshot_order(snapshot)[0]:
+            return snapshot
         try:
             _save(root / RUNTIME_REPORTS / "tc-rates_latest.json", snapshot)
         except OSError:

@@ -1,11 +1,30 @@
 export type Port = [string, string];
 export type VesselClass = "Handysize" | "Supramax" | "Ultramax" | "SR" | "Handy SR";
+export type ForwardPoint = {
+  month: string;
+  usd_day?: string;
+  series?: string;
+  provider?: string;
+  source_url?: string;
+  observed_on?: string;
+  cached?: boolean;
+  fallback?: boolean;
+};
+export type ForwardHire = {
+  status: "spot" | "applied" | "manual" | "missing" | "outside_horizon";
+  points: ForwardPoint[];
+  selected?: ForwardPoint;
+  proxy?: boolean;
+  checked_at?: string | null;
+  laycan_on?: string;
+};
 export type VesselScreen = {
   vessel_class: VesselClass;
   status: "FITS" | "CAPACITY_FAIL" | "INPUT_ERROR" | "CALCULATED" | "PROVISIONAL" | "COMPATIBILITY_FAIL";
   limit_mt?: string;
   selection_basis?: "full_tolerance" | "nominal_only" | "no_fit";
   candidates?: Record<string, { status: VesselScreen["status"]; limit_mt?: string | null }>;
+  forward?: ForwardHire | null;
 };
 export type Fields = Record<string, unknown>;
 export type Source = {
@@ -46,6 +65,7 @@ export type Row = {
   status?: Exclude<VesselScreen["status"], "FITS">;
   error?: string;
   cargo_mt: string;
+  freight_paying_cargo_mt?: string;
   days?: string;
   sea_days?: string;
   port_times?: Record<"load" | "discharge", { operation_days: string }>;
@@ -77,6 +97,12 @@ export type Row = {
     usable_volume_m3?: string;
     gross_tank_utilisation_pct?: string | null;
     usable_limit_utilisation_pct?: string | null;
+    requested_cargo_mt?: string;
+    total_usable_utilisation_pct?: string | null;
+    new_cargo_usable_utilisation_pct?: string | null;
+    capacity_is_provisional?: boolean;
+    binding_constraints?: string[];
+    constraints?: Record<string, string | null>;
   };
 };
 export type Assessment = {
@@ -98,6 +124,7 @@ export type Evaluation = {
   package_format: string;
   brief: string;
   market: MarketContext;
+  forward?: ForwardHire | null;
   result: {
     vessel_class?: VesselClass;
     vessel_selection?: "auto" | "requested";

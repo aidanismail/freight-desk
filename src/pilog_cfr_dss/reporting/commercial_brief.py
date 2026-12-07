@@ -1,5 +1,6 @@
 """Presentation only: every amount and action comes from engine/rules."""
 from pilog_cfr_dss.reporting.formatting import input_message, number_text as n, price_time
+from pilog_cfr_dss.calculations.forward_hire import forward_hire
 from pilog_cfr_dss.models.freight_desk import COMMODITIES, is_current_gas, terms_code
 from pilog_cfr_dss.sources.freightx import REPORT_URL
 from pilog_cfr_dss.sources.shipandbunker import MARKETS, market_url
@@ -9,11 +10,12 @@ def clean(value):
 
 STATUS = {"PASS": "Lolos", "FAIL": "Tidak lolos", "NOT_MODELLED": "Belum dimodelkan",
           "ESTIMATED_PASS": "Lolos pendekatan TPC", "PARTIAL_ESTIMATE": "Batas satu port saja",
-          "UNVERIFIED": "Belum terverifikasi"}
-CHECK = {"WEIGHT": "Berat", "VOLUME": "Ruang palka", "DRAFT": "Draft", "DOCUMENTED_CARGO_LIMIT": "Batas muatan dari dokumen"}
-GAS_CHECK = {**CHECK, "VOLUME": "Volume tangki", "GROSS_DWT": "Batas atas DWT",
-             "DRAFT_LOAD": "Batas muat dari draft pelabuhan muat",
-             "DRAFT_DISCHARGE": "Batas muat dari draft pelabuhan bongkar",
+          "UNVERIFIED": "Belum terverifikasi", "INDICATIVE_PASS": "Lolos batas estimasi"}
+CHECK = {"WEIGHT": "Berat", "VOLUME": "Ruang palka", "DRAFT": "Draft", "DOCUMENTED_CARGO_LIMIT": "Batas muatan dari dokumen",
+         "GROSS_DWT": "Batas atas DWT", "DRAFT_LOAD": "Draft pelabuhan muat", "DRAFT_DISCHARGE": "Draft pelabuhan bongkar",
+         "WEIGHT_BASIS": "Dasar berat kapal"}
+GAS_CHECK = {**CHECK, "VOLUME": "Volume tangki", "HEEL_DENSITY": "Densitas heel",
+             "TANK_CAPACITY": "Kapasitas tangki",
              "VESSEL_NH3": "Kapal untuk NH₃", "TERMINAL_LOAD": "Terminal muat", "TERMINAL_DISCHARGE": "Terminal bongkar",
              "HEEL": "Sisa muatan di tangki (heel)", "DOCUMENTED_LIMIT_BASIS": "Basis batas muat dari dokumen",
              "TANK_BASIS": "Dokumen basis volume tangki", "WEIGHT_CONDITION": "Dokumen kondisi berat kapal"}
@@ -91,6 +93,12 @@ def commercial_brief(result, market=None):
         row = scenarios["nominal"]
         if not row["feasible"]:
             continue
+        if quote := row.get("forward_hire_quote"):
+            proxy = " · Proxy Ultramax" if name == "Ultramax" or case["formula_version"] == "FD.3" and name == "Supramax" else ""
+            cached = " · Data tersimpan" if quote["cached"] else ""
+            lines += ["", f"Sewa {name} **{n(row['hire_rate_usd_day'])} USD/hari** · FFA {quote['month']} "
+                      f"· {clean(quote['provider'])} {quote['series']} · {quote['observed_on']}{proxy}{cached}."]
+            continue
         source = case['sources'].get('profiles.' + name + '.hire_usd_day', case['sources'].get('hire_usd_day', {}))
         status = source.get('status')
         if status == "market_benchmark":
@@ -110,6 +118,26 @@ def commercial_brief(result, market=None):
             observed = profile.get("hire_observed_on")
         observed = observed or '—'
         lines += ["", f"Sewa {name} **{n(row['hire_rate_usd_day'])} USD/hari** · {clean(label)} · {observed}"]
+    for name in result["classes"]:
+        forward = forward_hire(case, name)
+        if not forward or not forward["points"]:
+            continue
+        lines += ["", f"### Kurva FFA · {name}", "",
+                  "| Bulan | USD/hari | Seri dan sumber | Tanggal quote |",
+                  "|---|---:|---|---|"]
+        active = (forward.get("selected") or {}).get("month") if forward["status"] == "applied" else None
+        for point in forward["points"]:
+            month = point["month"]
+            if point.get("usd_day") is None:
+                lines.append(f"| {month} | — | Belum tersedia | — |")
+                continue
+            source = f"[{clean(point['provider'])}]({point['source_url']}) · {point['series']}"
+            if point["fallback"]:
+                source += " · Alternatif"
+            if point["cached"]:
+                source += " · Data tersimpan"
+            used = " (Dipakai)" if month == active else ""
+            lines.append(f"| {month}{used} | {n(point['usd_day'])} | {source} | {point['observed_on']} |")
     lines += ["", "## Kapasitas dan tindakan", ""]
     for name, scenarios in result["classes"].items():
         row = scenarios["nominal"]
@@ -125,12 +153,21 @@ def commercial_brief(result, market=None):
             lines += [f"{name} · {input_message(row['error'])}", ""]
     for row in candidates:
         cap = row["capacity"]
-        lines.append(f"- {row['vessel_class']}: batas muatan terhitung {n(cap['limit_mt'])} MT; pembatas {checks_labels[cap['binding']]}.")
+        if cap.get("requested_cargo_mt") is not None:
+            bound = "Batas atas estimasi" if cap["capacity_is_provisional"] else "Kapasitas muat"
+            limiting = ", ".join(checks_labels[code] for code in cap["binding_constraints"])
+            lines += [f"- Muatan diminta {n(cap['requested_cargo_mt'])} MT · volume dibutuhkan {n(cap['volume_required_m3'])} m³.",
+                      f"- {bound} {n(cap['limit_mt'])} MT ({limiting}) · sisa terhadap batas {n(cap['cargo_headroom_mt'])} MT.",
+                      f"- Dasar tagihan freight {n(row['freight_paying_cargo_mt'])} MT."]
+            if not current_gas and cap["unverified_checks"]:
+                lines.append("- Konfirmasi: " + ", ".join(checks_labels[key] for key in cap["unverified_checks"]) + ".")
+        else:
+            lines.append(f"- {row['vessel_class']}: batas muatan terhitung {n(cap['limit_mt'])} MT; pembatas {checks_labels[cap['binding']]}.")
         maximum = result["classes"][row["vessel_class"]]["maximum"]
         if maximum["status"] == "CAPACITY_FAIL":
             lines.append(f"  Indikasi untuk {n(row['cargo_mt'])} MT. Toleransi +{n(case['tolerance_percent'])}% "
                          f"({n(maximum['cargo_mt'])} MT) melebihi kapasitas kapal.")
-        if not current_gas and cap["checks"][2]["status"] == "NOT_MODELLED":
+        if not current_gas and cap.get("requested_cargo_mt") is None and cap["checks"][2]["status"] == "NOT_MODELLED":
             lines.append("  Lengkapi batas draft kedua pelabuhan sebelum menetapkan jumlah muatan.")
         if row["commercial"] and row["commercial"]["surplus_usd"] < 0:
             lines.append(f"  Tarif jual di bawah biaya. Naikkan minimal {n(row['commercial']['rate_change_to_break_even'], minimum=True)} USD/MT sampai {n(row['minimum_offer_usd_mt'])} USD/MT, atau ubah biaya/operasi.")
@@ -239,13 +276,23 @@ def gas_assumptions(lines, case, candidates):
                   f"({'sesuai muatan' if row['payable_basis'] == 'loaded' else 'basis kontrak'}).",
                   f"- Volume muatan {n(cap['volume_required_m3'])} m³ · volume tangki pakai {n(cap['usable_volume_m3'])} m³."]
         if cap.get("usable_tank_fraction") is not None:
-            lines.append(f"- Fraksi kapasitas indikatif {n(cap['usable_tank_fraction'] * 100)}% dari volume geometris.")
+            basis = ("terverifikasi sesuai kondisi" if cap.get("tank_loading_basis_status") == "approved_matching_condition"
+                     else "asumsi estimasi")
+            lines.append(f"- Fraksi volume tangki {n(cap['usable_tank_fraction'] * 100)}% dari volume geometris ({basis}).")
         else:
             lines.append("- Basis volume tangki pakai dari input.")
         lines.append(f"- Konsumsi: VLSFO {n(row['vlsfo_mt'])} MT · LSMGO {n(row['lsmgo_mt'])} MT.")
         tank_total = cap.get("gross_tank_utilisation_pct")
         tank_limit = cap.get("usable_limit_utilisation_pct")
-        if tank_limit is not None:
+        if cap.get("requested_cargo_mt") is not None:
+            total_usable = cap.get("total_usable_utilisation_pct")
+            if total_usable is not None:
+                lines.append(f"- Tangki terisi {n(total_usable)}% dari volume pakai, termasuk heel.")
+            elif tank_limit is not None:
+                lines.append("- Total utilisasi tangki belum diketahui karena volume heel belum tersedia.")
+            if tank_limit is not None:
+                lines.append(f"- Muatan baru saja: {n(tank_limit)}% dari volume pakai.")
+        elif tank_limit is not None:
             total = f"{n(tank_total)}% dari volume total · " if tank_total is not None else ""
             lines.append(f"- Tangki terisi {total}{n(tank_limit)}% dari batas volume estimasi.")
         if profile.get("tank_basis_reference"):

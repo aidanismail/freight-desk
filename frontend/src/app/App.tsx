@@ -135,10 +135,9 @@ export function App() {
     navigate(id);
     setResult(previousResult);
     setMarketChanged(Boolean(draft?.marketChanged));
-    if (data.commodity === "ammonia" && (previousResult || data.case_id !== id)) return;
     const changes = draft?.edits ?? {};
     const fillDefaults = !saved && needsAmmoniaDefaults(data, changes);
-    const refresh = await request<CaseResponse & { prices_changed: boolean; market: MarketData }>(
+    const refresh = await request<CaseResponse & { prices_changed: boolean; market: MarketData; forward: Record<string, Evaluation["forward"]> }>(
       "/cases/refresh-market", fillDefaults
         ? { case: data, edits: changes, fill_ammonia_defaults: true }
         : { case: data }
@@ -149,7 +148,9 @@ export function App() {
       setResult(undefined);
       setMarketChanged(true);
     } else if (previousResult && refresh.market) {
-      setResult({ ...previousResult, market: refresh.market });
+      const family = previousResult.result.vessel_class ?? Object.keys(previousResult.result.classes)[0];
+      setResult({ ...previousResult, market: refresh.market,
+        forward: refresh.forward?.[family] ?? previousResult.forward });
     }
   }
   useEffect(() => {
@@ -184,7 +185,7 @@ export function App() {
     (Number.isFinite(cargoVolumeInput) && cargoVolumeInput > 0);
   const capacityInput =
     caseData && cargoReady && cargoVolumeReady
-      ? currentGas ? JSON.stringify({
+      ? (currentGas || caseData.capacity_policy === "CAP.2" || caseData.ffa_market || "laycan_on" in edits) ? JSON.stringify({
           vessel_class: vesselChoice ?? "auto",
           use_full_tolerance: true,
           case: caseData,
@@ -257,7 +258,14 @@ export function App() {
   }, []);
 
   function edit(path: string, value: unknown) {
-    setEdits((prev) => ({ ...prev, [path]: value }));
+    const draftSide = path.match(/^ports\.(load|discharge)\.draft_cargo_limit_mt$/)?.[1];
+    const draftVessel = vesselChoice ?? vesselPreview?.screen?.vessel_class ?? caseData?.vessel_choice;
+    setEdits((prev) => ({
+      ...prev, [path]: value,
+      ...(caseData?.capacity_policy === "CAP.2" && draftSide && {
+        [`ports.${draftSide}.draft_capacity_vessel`]: value == null ? null : draftVessel
+      })
+    }));
     if (path === "cargo_mt" || path === "tolerance_percent" || path === "stowage_factor_m3_mt" || path === "gas.density_mt_m3" ||
         path.endsWith(".draft_limit_m") ||
         (path.startsWith("profiles.") && capacityFields.some(field => path.endsWith(`.${field}`))))
@@ -565,7 +573,8 @@ export function App() {
                   <Button
                     size="lg"
                     className="w-full sm:w-auto"
-                    disabled={!cargoReady || !cargoVolumeReady || screening || cannotFit}
+                    disabled={!cargoReady || !cargoVolumeReady || screening || cannotFit ||
+                      screen?.forward?.status === "missing" || screen?.forward?.status === "outside_horizon"}
                     onClick={() => void evaluate()}
                   >
                     Hitung Freight

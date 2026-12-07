@@ -14,6 +14,7 @@ import { caseFilename } from "../case-history/storage";
 import { MarketContext } from "../market/context";
 import { portTimeBasis } from "../voyage/port-operation-fields";
 import BriefContent from "./brief-content";
+import { ForwardCurve } from "./forward-curve";
 
 const activities = [
   ["days", "Hari"],
@@ -26,6 +27,11 @@ const quantities: Record<string, string> = {
   minimum: "Minimum",
   nominal: "Nominal",
   maximum: "Maksimum"
+};
+const constraintLabels: Record<string, string> = {
+  VOLUME: "Volume", WEIGHT: "Berat", GROSS_DWT: "Batas atas DWT",
+  DRAFT_LOAD: "Draft pelabuhan muat", DRAFT_DISCHARGE: "Draft pelabuhan bongkar",
+  DOCUMENTED_CARGO_LIMIT: "Batas dari dokumen"
 };
 function portDetail(port: Case["ports"]["load"], operation: "muat" | "bongkar", catalog?: Catalog) {
   const method = port.transfer_method;
@@ -67,7 +73,7 @@ function FreightCard({
     portDetail(discharge, "bongkar", catalog),
     ["Durasi voyage", row.feasible ? fmt(row.days) + " hari" : "—"],
     [
-      "Kapasitas muat estimasi",
+      row.capacity?.capacity_is_provisional ? "Batas atas muatan estimasi" : "Kapasitas muat estimasi",
       row.capacity?.limit_mt != null ? fmt(row.capacity.limit_mt, 0) + " MT" : "—"
     ]
   ];
@@ -92,6 +98,7 @@ function FreightCard({
         <div className="min-w-0 border-t border-pilog-line pt-3 md:border-t-0 md:border-l md:pt-0 md:pl-6">
           <h3 className="mb-1 wrap-anywhere text-base">{route}</h3>
           <p className="text-sm text-pilog-muted">{commodity} · {fmt(data.distance_nm, 0)} NM</p>
+          {row.feasible && row.status === "PROVISIONAL" && <p className="mt-1 text-sm text-pilog-muted">Estimasi awal</p>}
           {!row.feasible && <p className="mt-2 text-sm font-medium">{action}</p>}
         </div>
       </div>
@@ -155,6 +162,7 @@ function FreightDetails({ rows, data, family }: { rows: Record<string, Row>; dat
   const ledger = nominal.ledger ?? [];
   const headroom = capacity?.cargo_headroom_mt;
   const tankTotal = capacity?.gross_tank_utilisation_pct;
+  const refined = capacity?.requested_cargo_mt != null;
   const utilisation = isGas
     ? capacity?.usable_limit_utilisation_pct ?? capacity?.hold_utilisation_percent
     : capacity?.hold_utilisation_percent;
@@ -182,7 +190,26 @@ function FreightDetails({ rows, data, family }: { rows: Record<string, Row>; dat
           ))}
         </dl>
       )}
-      {utilisation != null && (
+      {refined && <dl className="my-3 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+        <div><dt>Volume yang dibutuhkan</dt><dd>{fmt(capacity?.volume_required_m3)} m³</dd></div>
+        {nominal.freight_paying_cargo_mt != null &&
+          <div><dt>Dasar tagihan freight</dt><dd>{fmt(nominal.freight_paying_cargo_mt, 0)} MT</dd></div>}
+        <div><dt>Draft pelabuhan muat</dt><dd>{capacity?.constraints?.DRAFT_LOAD == null ?
+          "Belum terverifikasi" : fmt(capacity.constraints.DRAFT_LOAD) + " MT"}</dd></div>
+        <div><dt>Draft pelabuhan bongkar</dt><dd>{capacity?.constraints?.DRAFT_DISCHARGE == null ?
+          "Belum terverifikasi" : fmt(capacity.constraints.DRAFT_DISCHARGE) + " MT"}</dd></div>
+        {!!capacity?.binding_constraints?.length && <div><dt>Pembatas muatan</dt>
+          <dd>{capacity.binding_constraints.map(code => constraintLabels[code] ?? code).join(", ")}</dd></div>}
+      </dl>}
+      {utilisation != null && refined && isGas && (
+        <p className="mb-3 text-sm" title={`Muatan baru saja ${fmt(capacity?.new_cargo_usable_utilisation_pct, 1)}% dari volume pakai`}>
+          {capacity?.total_usable_utilisation_pct != null
+            ? `Tangki terisi ${fmt(capacity.total_usable_utilisation_pct, 1)}% termasuk heel.`
+            : `Muatan baru memakai ${fmt(capacity?.new_cargo_usable_utilisation_pct, 1)}% dari volume tangki pakai. Heel belum terverifikasi.`}
+          {nominal.feasible && headroom != null && <>{" "}Sisa terhadap batas estimasi <strong>{fmt(headroom, 0)} MT</strong>.</>}
+        </p>
+      )}
+      {utilisation != null && !(refined && isGas) && (
         <p className="mb-3 text-sm">
           {isGas ? <>
             Tangki terisi {tankTotal != null && <><strong>{fmt(tankTotal, 1)}%</strong> dari volume total · </>}
@@ -320,6 +347,7 @@ export function Results({
       )}
       {rows && <MarketContext market={evaluation.market} nominal={rows.nominal} family={family}
         commodity={catalog?.commodities[String(data.commodity)] ?? String(data.commodity)} />}
+      {evaluation.forward && <ForwardCurve forward={evaluation.forward} />}
       {rows?.nominal.capacity && <FreightDetails rows={rows} data={data} family={family} />}
       {brief ? (
         <BriefContent

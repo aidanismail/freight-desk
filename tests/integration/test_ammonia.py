@@ -94,6 +94,32 @@ class AmmoniaApiTests(TestCase):
         self.assertEqual(invalid.status_code, 422)
         self.assertIn("densitas amonia", invalid.json()["detail"])
 
+    def test_capacity_policy_scopes_manual_draft_cap_and_replays_package(self):
+        base = {**golden(), "capacity_policy": "CAP.2"}
+        response = self.post("/evaluate", {"case": base, "vessel_class": "SR", "edits": {
+            "ports.load.draft_limit_m": "7.2", "ports.load.draft_cargo_limit_mt": "3500",
+        }})
+        case = response["case"]
+        base_row = response["result"]["classes"]["SR"]["nominal"]
+        self.assertEqual(Decimal(base_row["capacity"]["constraints"]["DRAFT_LOAD"]), Decimal("3500"))
+        self.assertEqual(base_row["capacity"]["binding"], "DRAFT_LOAD")
+        other = self.post("/cases/vessel-screen", {"case": case, "vessel_class": "Handy SR"})
+        self.assertIsNone(other["candidates"]["Handy SR"]["constraints"]["DRAFT_LOAD"])
+        pending = self.post("/cases/vessel-screen", {"case": base, "vessel_class": "Handy SR", "edits": {
+            "ports.load.draft_limit_m": "7.2", "ports.load.draft_cargo_limit_mt": "3500",
+            "ports.load.draft_capacity_vessel": "SR",
+        }})
+        self.assertIsNone(pending["candidates"]["Handy SR"]["constraints"]["DRAFT_LOAD"])
+        changed = self.post("/cases/route", {"case": case,
+            "load": [case["ports"]["load"]["name"], case["ports"]["load"]["country"]],
+            "discharge": ["Hai Phong", "Vietnam"]})["case"]
+        self.assertIsNone(changed["ports"]["load"]["draft_cargo_limit_mt"])
+        restored = self.client.post("/api/v1/cases/import", content=export_case(case)).json()["case"]
+        replay = self.post("/evaluate", {"case": restored, "vessel_class": "SR"})
+        self.assertEqual(replay["result"]["classes"], response["result"]["classes"])
+        self.assertEqual(replay["result"]["input_sha256"], response["result"]["input_sha256"])
+        self.assertIn("Batas atas estimasi", response["brief"])
+
     def test_recalculating_archived_ammonia_creates_a_one_way_copy(self):
         case = golden()
         case["gas"]["voyage_scope"] = "round_trip"

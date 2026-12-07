@@ -722,5 +722,163 @@
       21.166667
     ],
     "source": "Searoute 1.6.0 + approved name alias"
+  },
+  {
+    "name": "Bahudopi",
+    "country": "Indonesia",
+    "locode": "IDBAH",
+    "coordinates": [
+      122.180556,
+      -2.774444
+    ],
+    "source": "MySeaTime pilot boarding position; UNECE IDBAH | https://myseatime.app/ports/idbah",
+    "province": "Sulawesi Tengah"
+  },
+  {
+    "name": "Balikpapan",
+    "country": "Indonesia",
+    "locode": "IDBPN",
+    "coordinates": [
+      116.816667,
+      -1.266667
+    ],
+    "source": "Cockett International Ports Directory: Balikpapan; UNECE IDBPN | https://www.cockettgroup.com/DBFile/Files/571fc09c-47cf-44db-b1bb-f5c266f3e0ef/Port%20Directory_2023.pdf#page=59",
+    "province": "Kalimantan Timur"
+  },
+  {
+    "name": "Banjarmasin",
+    "country": "Indonesia",
+    "locode": "IDBDJ",
+    "coordinates": [
+      114.5578,
+      -3.328064
+    ],
+    "source": "Surveyor Samudra port inventory; UNECE IDBDJ | https://www.surveyorsamudra.com/indonesian-port-list/",
+    "province": "Kalimantan Selatan"
+  },
+  {
+    "name": "Belawan",
+    "country": "Indonesia",
+    "locode": "IDBLW",
+    "coordinates": [
+      98.703888,
+      3.788688
+    ],
+    "source": "TU Delft maritime freight network port inventory; UNECE IDBLW | https://repository.tudelft.nl/file/File_f38456f2-bf0b-4177-8ba5-340301f1ab13#page=179",
+    "province": "Sumatera Utara"
+  },
+  {
+    "name": "Berau (Tanjung Redeb)",
+    "country": "Indonesia",
+    "locode": "IDTRE",
+    "coordinates": [
+      117.496,
+      2.16194
+    ],
+    "source": "Wilhelmsen port position; MaritimHUB IDTRE; 2025 hydrographic approach segments 26.2 + 32.1 NM | https://id.scribd.com/document/883213271/PPT-Alur-Tanjung-Redeb-2025",
+    "sea_anchor": [118.199687, 1.917053],
+    "channel_nm": "58.3",
+    "province": "Kalimantan Timur"
+  },
+  {
+    "name": "Kendawangan",
+    "country": "Indonesia",
+    "locode": "IDKDW",
+    "coordinates": [
+      110.187418,
+      -2.523989
+    ],
+    "source": "Perda Kalimantan Barat 1/2019 Kendawangan port position; UNECE IDKDW | https://jdih.kalbarprov.go.id/media/peraturan/2019/2019perda001.pdf#page=101",
+    "province": "Kalimantan Barat"
+  },
+  {
+    "name": "Kumai",
+    "country": "Indonesia",
+    "locode": "IDKUM",
+    "coordinates": [
+      111.716667,
+      -2.733333
+    ],
+    "source": "UNECE IDKUM; Kemenhub Kumai approach corridor | https://service.unece.org/trade/locode/id.htm",
+    "province": "Kalimantan Tengah"
+  },
+  {
+    "name": "Morowali",
+    "country": "Indonesia",
+    "locode": "IDMOW",
+    "coordinates": [
+      121.5,
+      -1.866667
+    ],
+    "source": "UNECE IDMOW approximate port locality; terminal to be confirmed | https://service.unece.org/trade/locode/id.htm",
+    "province": "Sulawesi Tengah"
+  },
+  {
+    "name": "Panjang",
+    "country": "Indonesia",
+    "locode": "IDPNJ",
+    "coordinates": [
+      105.316,
+      -5.47908
+    ],
+    "source": "Wilhelmsen port position; UNECE IDPNJ seaport | https://www.wilhelmsen.com/contacts-locations/locations/asia/indonesia/ports/panjang/",
+    "province": "Lampung"
+  },
+  {
+    "name": "Pontianak",
+    "country": "Indonesia",
+    "locode": "IDPNK",
+    "coordinates": [
+      109.3351,
+      -0.01832
+    ],
+    "source": "Surveyor Samudra port inventory; UNECE IDPNK | https://www.surveyorsamudra.com/indonesian-port-list/",
+    "province": "Kalimantan Barat"
+  },
+  {
+    "name": "Samarinda",
+    "country": "Indonesia",
+    "locode": "IDSRI",
+    "coordinates": [
+      117.155823,
+      -0.508606
+    ],
+    "source": "Surveyor Samudra port position; Kemenhub KP 722/2018 Alfa pilot position and published channel length | https://jdih.kemenhub.go.id/peraturan/detail?data=LOENCegXMJbLtvR8uxBdMr8WAAXHhuJSG48ea2vvh3dV8W3xciRBlyN8gjIXgrL9q28QemL1iVvMM4jqdw2Kv3zd4JAuWPteVuM4uUg64RLJKBBIFzH52bBph4V9LWjxwiBSJqp5xZjI9ibIZs4xjlsot7",
+    "sea_anchor": [117.342458, -0.992908],
+    "channel_nm": "51.458",
+    "province": "Kalimantan Timur"
+  },
+  {
+    "name": "Semarang",
+    "country": "Indonesia",
+    "locode": "IDSRG",
+    "coordinates": [
+      110.416667,
+      -6.966667
+    ],
+    "source": "Cockett International Ports Directory: Semarang; Pelindo Tanjung Emas | https://www.cockettgroup.com/DBFile/Files/571fc09c-47cf-44db-b1bb-f5c266f3e0ef/Port%20Directory_2023.pdf#page=59",
+    "province": "Jawa Tengah"
+  },
+  {
+    "name": "Tarakan",
+    "country": "Indonesia",
+    "locode": "IDTRK",
+    "coordinates": [
+      117.596008,
+      3.283386
+    ],
+    "source": "Surveyor Samudra Tarakan/Malundung; Kemenhub ISPS IDTRK | https://www.surveyorsamudra.com/indonesian-port-list/",
+    "province": "Kalimantan Utara"
+  },
+  {
+    "name": "Teluk Bayur",
+    "country": "Indonesia",
+    "locode": "IDTBR",
+    "coordinates": [
+      100.371216,
+      -0.997192
+    ],
+    "source": "Surveyor Samudra port inventory | https://www.surveyorsamudra.com/indonesian-port-list/",
+    "province": "Sumatera Barat"
   }
 ]
