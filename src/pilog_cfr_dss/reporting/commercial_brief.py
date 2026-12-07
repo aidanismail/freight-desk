@@ -1,5 +1,6 @@
 """Presentation only: every amount and action comes from engine/rules."""
 from pilog_cfr_dss.reporting.formatting import input_message, number_text as n, price_time
+from pilog_cfr_dss.calculations.forward_hire import forward_hire
 from pilog_cfr_dss.models.freight_desk import COMMODITIES, is_current_gas, terms_code
 from pilog_cfr_dss.sources.freightx import REPORT_URL
 from pilog_cfr_dss.sources.shipandbunker import MARKETS, market_url
@@ -92,6 +93,12 @@ def commercial_brief(result, market=None):
         row = scenarios["nominal"]
         if not row["feasible"]:
             continue
+        if quote := row.get("forward_hire_quote"):
+            proxy = " · Proxy Ultramax" if name == "Ultramax" or case["formula_version"] == "FD.3" and name == "Supramax" else ""
+            cached = " · Data tersimpan" if quote["cached"] else ""
+            lines += ["", f"Sewa {name} **{n(row['hire_rate_usd_day'])} USD/hari** · FFA {quote['month']} "
+                      f"· {clean(quote['provider'])} {quote['series']} · {quote['observed_on']}{proxy}{cached}."]
+            continue
         source = case['sources'].get('profiles.' + name + '.hire_usd_day', case['sources'].get('hire_usd_day', {}))
         status = source.get('status')
         if status == "market_benchmark":
@@ -111,6 +118,26 @@ def commercial_brief(result, market=None):
             observed = profile.get("hire_observed_on")
         observed = observed or '—'
         lines += ["", f"Sewa {name} **{n(row['hire_rate_usd_day'])} USD/hari** · {clean(label)} · {observed}"]
+    for name in result["classes"]:
+        forward = forward_hire(case, name)
+        if not forward or not forward["points"]:
+            continue
+        lines += ["", f"### Kurva FFA · {name}", "",
+                  "| Bulan | USD/hari | Seri dan sumber | Tanggal quote |",
+                  "|---|---:|---|---|"]
+        active = (forward.get("selected") or {}).get("month") if forward["status"] == "applied" else None
+        for point in forward["points"]:
+            month = point["month"]
+            if point.get("usd_day") is None:
+                lines.append(f"| {month} | — | Belum tersedia | — |")
+                continue
+            source = f"[{clean(point['provider'])}]({point['source_url']}) · {point['series']}"
+            if point["fallback"]:
+                source += " · Alternatif"
+            if point["cached"]:
+                source += " · Data tersimpan"
+            used = " (Dipakai)" if month == active else ""
+            lines.append(f"| {month}{used} | {n(point['usd_day'])} | {source} | {point['observed_on']} |")
     lines += ["", "## Kapasitas dan tindakan", ""]
     for name, scenarios in result["classes"].items():
         row = scenarios["nominal"]

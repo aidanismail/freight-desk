@@ -14,6 +14,7 @@ import { caseFilename } from "../case-history/storage";
 import { MarketContext } from "../market/context";
 import { portTimeBasis } from "../voyage/port-operation-fields";
 import BriefContent from "./brief-content";
+import { ForwardCurve } from "./forward-curve";
 
 const activities = [
   ["days", "Hari"],
@@ -346,6 +347,7 @@ export function Results({
       )}
       {rows && <MarketContext market={evaluation.market} nominal={rows.nominal} family={family}
         commodity={catalog?.commodities[String(data.commodity)] ?? String(data.commodity)} />}
+      {evaluation.forward && <ForwardCurve forward={evaluation.forward} />}
       {rows?.nominal.capacity && <FreightDetails rows={rows} data={data} family={family} />}
       {brief ? (
         <BriefContent

@@ -6,10 +6,14 @@ import socket
 import subprocess
 import sys
 import time
+from datetime import datetime
 from decimal import Decimal
 from urllib.request import urlopen
+from zoneinfo import ZoneInfo
 
 from playwright.sync_api import expect, sync_playwright
+
+from pilog_cfr_dss.calculations.forward_hire import add_months
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -32,11 +36,14 @@ def main():
 import sys
 import json
 from pathlib import Path
+from datetime import datetime, timezone
 from unittest.mock import patch
 import uvicorn
 sys.path.insert(0, 'src')
 from pilog_cfr_dss.api.main import create_app
+from pilog_cfr_dss.calculations.forward_hire import add_months
 from pilog_cfr_dss.sources.shipandbunker import market_url
+from zoneinfo import ZoneInfo
 def bunker(market):
     prices = {
         "Singapore": {"VLSFO": "831.50", "LSMGO": "1090.00"},
@@ -45,7 +52,17 @@ def bunker(market):
     return {"provider": "Ship & Bunker", "url": market_url(market), "observed_on": "2026-11-27",
             "fetched_at": "2026-11-27T09:00:00+00:00", "prices": prices[market]}
 freightx = json.loads(Path("data/market_snapshots/freightx/tc-rates_2026-12-01.json").read_text(encoding="utf-8"))
-with patch('pilog_cfr_dss.api.main.refresh_report', return_value=freightx), patch('pilog_cfr_dss.api.main.latest_report', return_value=freightx), patch('pilog_cfr_dss.application.freight_desk.latest_report', return_value=freightx), patch('pilog_cfr_dss.api.main.fetch_snapshot', side_effect=OSError), patch('pilog_cfr_dss.api.main.verify_benchmarks', side_effect=OSError), patch('pilog_cfr_dss.api.main.fetch_prices', side_effect=bunker), patch('pilog_cfr_dss.api.main.read_prices', return_value=None), patch('pilog_cfr_dss.api.main.save_prices'):
+today = datetime.now(ZoneInfo("Asia/Jakarta")).date()
+monthly = {add_months(today, step).isoformat()[:7]: {
+    "bid": str(17000 + 500 * step), "offer": str(17500 + 500 * step),
+    "usd_day": str(17250 + 500 * step),
+} for step in (1, 2, 3)}
+freightx["ffa_curve"] = {
+    "provider": "FreightX", "source_url": "https://freightx.gr/reports/",
+    "observed_on": today.isoformat(), "fetched_at": datetime.now(timezone.utc).isoformat(),
+    "series": {"HS7TC": monthly, "S10TC": monthly},
+}
+with patch('pilog_cfr_dss.api.main.refresh_report', return_value=freightx), patch('pilog_cfr_dss.api.main.refresh_ifchor', return_value=None), patch('pilog_cfr_dss.api.main.latest_report', return_value=freightx), patch('pilog_cfr_dss.application.freight_desk.latest_report', return_value=freightx), patch('pilog_cfr_dss.api.main.fetch_snapshot', side_effect=OSError), patch('pilog_cfr_dss.api.main.verify_benchmarks', side_effect=OSError), patch('pilog_cfr_dss.api.main.fetch_prices', side_effect=bunker), patch('pilog_cfr_dss.api.main.read_prices', return_value=None), patch('pilog_cfr_dss.api.main.save_prices'):
     uvicorn.run(create_app(), host='127.0.0.1', port=int(sys.argv[1]))
 """
     server = subprocess.Popen([sys.executable, "-B", "-c", code, str(port)], cwd=ROOT)
@@ -554,9 +571,33 @@ with patch('pilog_cfr_dss.api.main.refresh_report', return_value=freightx), patc
                 assert changed.value.ok
             assert changed.value.json()["case"]["sources"]["distance_nm"]["value"] == "442.42"
             expect(domestic_page.get_by_label("Jarak laut (NM)", exact=True)).to_have_value("442")
+            forward_page = browser.new_page(viewport={"width": 1280, "height": 960})
+            forward_page.on("pageerror", lambda error: errors.append(str(error)))
+            forward_page.goto(base_url)
+            calculate_forward = forward_page.get_by_role("button", name="Hitung Freight", exact=True)
+            expect(calculate_forward).to_be_enabled(timeout=30000)
+            calculate_forward.click()
+            curve = forward_page.get_by_role("region", name="Kurva FFA")
+            expect(curve.get_by_role("img")).to_be_visible()
+            expect(curve.get_by_role("row")).to_have_count(4)
+            expect(curve.get_by_text("Dipakai", exact=True)).to_have_count(0)
+            assert curve.bounding_box()["width"] <= 512
+            laycan = add_months(datetime.now(ZoneInfo("Asia/Jakarta")).date(), 2).isoformat()
+            forward_page.get_by_label("Tanggal awal laycan (opsional)", exact=True).fill(laycan)
+            hire = forward_page.get_by_label("Handysize (USD/hari)", exact=True)
+            expect(hire).to_be_disabled()
+            expect(hire).to_have_value("18.250")
+            expect(calculate_forward).to_be_enabled()
+            calculate_forward.click()
+            expect(curve.get_by_text("Dipakai", exact=True)).to_be_visible()
+            with forward_page.expect_response("**/api/v1/cases/refresh-market") as refreshed:
+                forward_page.reload()
+            assert refreshed.value.ok
+            assert refreshed.value.json()["forward"]["Handysize"]["selected"]["usd_day"] == "18250"
+            expect(curve.get_by_text("Dipakai", exact=True)).to_be_visible()
             assert not errors, errors
             browser.close()
-        print("PASS: React + FastAPI case import/export, FreightX, brief, matrix and responsive layout.")
+        print("PASS: React + FastAPI case import/export, FreightX, FFA curve, brief, matrix and responsive layout.")
     finally:
         server.terminate()
         server.wait(timeout=10)

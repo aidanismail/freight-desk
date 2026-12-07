@@ -8,6 +8,7 @@ from pilog_cfr_dss.calculations.ammonia import (
 from pilog_cfr_dss.calculations.voyage_days import sea_days
 from pilog_cfr_dss.calculations.costs import daily_cost_usd
 from pilog_cfr_dss.calculations.fuel import fuel_cost_usd, sea_fuel_mt
+from pilog_cfr_dss.calculations.forward_hire import forward_hire, laycan_date
 from pilog_cfr_dss.calculations.port_time import advance, port_duration
 from pilog_cfr_dss.models.freight_desk import (
     AMMONIA, AMMONIA_DENSITY_MT_M3, AMMONIA_VOYAGE_SCOPE, CAPACITY_POLICY, CLASS_HIRE_FORMULAS, COMMODITIES, GAS_FORMULA,
@@ -155,8 +156,17 @@ def _scenario(case, family, profile, quantity, prices):
         result.update(requested_cargo_mt=quantity, freight_paying_cargo_mt=None)
     if not cap["feasible"]:
         return result
-    hire = number(profile["hire_usd_day"] if case["formula_version"] in CLASS_HIRE_FORMULAS else case["hire_usd_day"],
-                  "hire_usd_day", ZERO)
+    forward = forward_hire(case, family)
+    if forward and forward["status"] == "missing":
+        raise ValueError("FFA_MONTH_UNAVAILABLE")
+    if forward and forward["status"] == "outside_horizon":
+        raise ValueError("FFA_OUTSIDE_HORIZON")
+    if forward and forward["status"] == "applied":
+        hire = number(forward["selected"]["usd_day"], "hire_usd_day", ZERO)
+        result["forward_hire_quote"] = forward["selected"]
+    else:
+        hire = number(profile["hire_usd_day"] if case["formula_version"] in CLASS_HIRE_FORMULAS else case["hire_usd_day"],
+                      "hire_usd_day", ZERO)
     if case["formula_version"] in CLASS_HIRE_FORMULAS and hire == ZERO:
         raise ValueError("HIRE_MUST_BE_POSITIVE")
     speed = number(profile["speed_knots"], "speed_knots")
@@ -358,6 +368,7 @@ def validate_case_structure(case):
         raise ValueError("INVALID_CASE_STRUCTURE")
     if case.get("schema") != SCHEMA:
         raise ValueError("UNSUPPORTED_CASE_VERSION_USE_NEW_FREIGHT_CASE")
+    laycan_date(case)
     expected_terms = terms_catalog(case.get("terms_version"))
     if (case.get("formula_version") not in ("FD.1", "FD.2", *CLASS_HIRE_FORMULAS)
             or case.get("terms_snapshot") != json.loads(json.dumps(expected_terms))):
