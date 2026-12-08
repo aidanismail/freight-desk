@@ -1,6 +1,6 @@
 import json
 from pathlib import Path
-from decimal import Decimal
+from decimal import Decimal, ROUND_CEILING, localcontext
 from unittest import TestCase
 from unittest.mock import call, patch
 
@@ -390,7 +390,22 @@ class FreightApiTests(TestCase):
         payload = {"case": case, "vessel_class": "Supramax"}
         spot = self.client.post("/api/v1/evaluate", json=payload).json()
         self.assertEqual(spot["forward"]["status"], "spot")
-        self.assertIn("Kurva FFA", spot["brief"])
+        self.assertIn("Freight berdasarkan FFA", spot["brief"])
+        self.assertIn("| Bulan | Freight (USD/MT) | Hire FFA (USD/hari) |", spot["brief"])
+        points = spot["forward"]["points"]
+        self.assertEqual([point["month"] for point in points], ["2027-01", "2027-02", "2027-03"])
+        nominal = spot["result"]["classes"]["Supramax"]["nominal"]
+        with localcontext() as ctx:
+            ctx.prec = 40
+            for point, expected_hire in zip(points, (18600, 17200, 18275), strict=True):
+                total = Decimal(nominal["days"]) * expected_hire + Decimal(nominal["voyage_expenses_usd"])
+                expected = (total / Decimal(nominal["freight_paying_cargo_mt"])).quantize(
+                    Decimal("0.01"), rounding=ROUND_CEILING
+                )
+                self.assertEqual(Decimal(point["freight_usd_mt"]), expected)
+                displayed_freight = format(expected, ".2f").replace(".", ",")
+                displayed_hire = f"{expected_hire:,}".replace(",", ".") + ",00"
+                self.assertIn(f"| {point['month']} | {displayed_freight} | {displayed_hire} |", spot["brief"])
         payload["edits"] = {"laycan_on": "2027-03-07"}
         response = self.client.post("/api/v1/evaluate", json=payload)
         self.assertEqual(response.status_code, 200, response.text)
@@ -399,6 +414,8 @@ class FreightApiTests(TestCase):
         self.assertEqual(row["forward_hire_quote"]["provider"], "FreightX")
         self.assertEqual(Decimal(row["hire_rate_usd_day"]), Decimal(18275))
         self.assertAlmostEqual(float(row["hire_usd"]), float(row["days"]) * 18275)
+        self.assertEqual(forward["forward"]["points"], points)
+        self.assertEqual(forward["forward"]["points"][-1]["freight_usd_mt"], row["minimum_offer_usd_mt"])
         frozen = forward["case"]
         load, discharge = ([frozen["ports"][side]["name"], frozen["ports"][side]["country"]]
                            for side in ("load", "discharge"))
@@ -414,6 +431,8 @@ class FreightApiTests(TestCase):
         unavailable = self.client.post("/api/v1/evaluate", json=payload).json()
         self.assertEqual(unavailable["result"]["recommendation"]["reasons"], ["FFA_MONTH_UNAVAILABLE"])
         self.assertIsNone(unavailable["result"]["classes"]["Supramax"]["nominal"].get("minimum_offer_usd_mt"))
+        spot_without_march = self.client.post("/api/v1/evaluate", json={"case": case, "vessel_class": "Supramax"}).json()
+        self.assertEqual(spot_without_march["forward"]["points"][-1], {"month": "2027-03"})
 
     def test_market_refresh_attempts_both_forward_feeds_again(self):
         from tests.unit.test_forward_hire import market, NOW

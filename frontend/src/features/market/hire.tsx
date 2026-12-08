@@ -3,7 +3,6 @@ import { Input } from "../../components/fields";
 import { fmt } from "../../lib/number-format";
 import { cn } from "../../lib/utils";
 import type { Edit } from "../voyage/inputs";
-import { ffaRate } from "../commercial-brief/forward-curve";
 
 const PROFILE: [string, string][] = [
   ["dwt_mt", "DWT (MT)"],
@@ -87,6 +86,7 @@ export function Hire({
     ? hireSource.source_url : undefined;
   const candidate = screen?.candidates?.[family] ?? (screen?.vessel_class === family ? screen : undefined);
   const forward = screen?.vessel_class === family ? screen.forward : null;
+  const forwardRate = forward?.selected?.usd_day;
   const forwardActive = forward?.status === "applied";
   const forwardUnavailable = forward?.status === "missing" || forward?.status === "outside_horizon";
   const fits = candidate?.status === "FITS" || candidate?.status === "PROVISIONAL" || candidate?.status === "CALCULATED";
@@ -109,7 +109,7 @@ export function Hire({
       )}>
         {forwardActive || forwardUnavailable
           ? <Input label={`${family} (USD/hari)`} disabled
-              value={forward?.selected?.usd_day ? ffaRate(forward.selected.usd_day) : ""} change={() => undefined} />
+              value={forwardRate ? fmt(forwardRate, Number.isInteger(Number(forwardRate)) ? 0 : 2) : ""} change={() => undefined} />
           : field(hirePath, `${family} (USD/hari)`, true)}
         {forwardActive ? <small className="block">
           FFA {forward.selected?.month} · {forward.selected?.provider} · {forward.selected?.series}

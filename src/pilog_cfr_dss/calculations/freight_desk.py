@@ -223,13 +223,37 @@ def other_cost(case):
     return sum((amount for _, amount in other_cost_lines(case)), ZERO)
 
 
+def freight_rates(total, payable):
+    freight = total / payable
+    return freight, freight.quantize(Decimal(".01"), rounding=ROUND_CEILING)
+
+
+def forward_freight_curve(case, family, nominal):
+    """Reprice the nominal voyage ledger using each monthly FFA hire benchmark."""
+    forward = forward_hire(case, family)
+    if not forward or not nominal.get("feasible"):
+        return forward
+    with localcontext() as context:
+        context.prec = 40
+        payable = nominal.get("freight_paying_cargo_mt", nominal["cargo_mt"])
+        points = []
+        for point in forward["points"]:
+            if point.get("usd_day") is None:
+                points.append(point)
+                continue
+            hire = number(point["usd_day"], "hire_usd_day", ZERO)
+            hire_cost = sum((daily_cost_usd(activity["days"], hire) for activity in nominal["ledger"]), ZERO)
+            _, indication = freight_rates(nominal["voyage_expenses_usd"] + hire_cost, payable)
+            points.append({**point, "freight_usd_mt": indication})
+    return {**forward, "points": points}
+
+
 def summarize(result, ledger, payable, case, hire, sailing_days, dates, port_times, extra):
     days = sum((x["days"] for x in ledger), ZERO)
     hire_total = sum((x["hire_usd"] for x in ledger), ZERO)
     expenses = sum((x["bunker_usd"] + x["port_da_usd"] + x["other_usd"] for x in ledger), ZERO)
     total = expenses + hire_total
-    freight = total / payable
-    minimum = freight.quantize(Decimal(".01"), rounding=ROUND_CEILING)
+    freight, minimum = freight_rates(total, payable)
     quoted = case.get("selling_freight_usd_mt")
     commercial = None
     if quoted is not None:
