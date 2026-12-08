@@ -137,10 +137,11 @@ export function App() {
     setMarketChanged(Boolean(draft?.marketChanged));
     const changes = draft?.edits ?? {};
     const fillDefaults = !saved && needsAmmoniaDefaults(data, changes);
+    const family = previousResult?.result.vessel_class;
     const refresh = await request<CaseResponse & { prices_changed: boolean; market: MarketData; forward: Record<string, Evaluation["forward"]> }>(
       "/cases/refresh-market", fillDefaults
         ? { case: data, edits: changes, fill_ammonia_defaults: true }
-        : { case: data }
+        : { case: data, brief_vessel_class: data.commodity === "ammonia" ? undefined : family }
     );
     setCase(refresh.case);
     if (fillDefaults) setEdits({});
@@ -148,9 +149,8 @@ export function App() {
       setResult(undefined);
       setMarketChanged(true);
     } else if (previousResult && refresh.market) {
-      const family = previousResult.result.vessel_class ?? Object.keys(previousResult.result.classes)[0];
       setResult({ ...previousResult, market: refresh.market,
-        forward: refresh.forward?.[family] ?? previousResult.forward });
+        forward: (family ? refresh.forward?.[family] : undefined) ?? previousResult.forward });
     }
   }
   useEffect(() => {

@@ -68,13 +68,13 @@ export function readHistory(): HistoryEntry[] {
   return entries.sort((a, b) => b.savedAt.localeCompare(a.savedAt));
 }
 
-export function storeCalculation({ case: caseData, result, brief, market, package_format }: Evaluation,
+export function storeCalculation({ case: caseData, result, brief, market, forward, package_format }: Evaluation,
   id: string, previous?: Pick<HistoryEntry, "savedAt">): void {
   const { vessel_class, vessel_selection, eligible_vessels, classes, recommendation, input_sha256 } = result;
   const entry: HistoryEntry = {
     id,
     savedAt: previous?.savedAt ?? new Date().toISOString(),
-    evaluation: { case: caseData, result: { vessel_class, vessel_selection, eligible_vessels, classes, recommendation, input_sha256 }, brief, market, package_format }
+    evaluation: { case: caseData, result: { vessel_class, vessel_selection, eligible_vessels, classes, recommendation, input_sha256 }, brief, market, forward, package_format }
   };
   window.localStorage.setItem(historyPrefix + id, JSON.stringify(entry));
 }

@@ -577,9 +577,13 @@ with patch('pilog_cfr_dss.api.main.refresh_report', return_value=freightx), patc
             calculate_forward = forward_page.get_by_role("button", name="Hitung Freight", exact=True)
             expect(calculate_forward).to_be_enabled(timeout=30000)
             calculate_forward.click()
-            curve = forward_page.get_by_role("region", name="Kurva FFA")
+            curve = forward_page.get_by_role("region", name="Freight berdasarkan FFA")
             expect(curve.get_by_role("img")).to_be_visible()
             expect(curve.get_by_role("row")).to_have_count(4)
+            expect(curve.get_by_role("columnheader", name="Freight (USD/MT)")).to_be_visible()
+            expect(curve.get_by_role("columnheader", name="Hire FFA (USD/hari)")).to_be_visible()
+            expect(curve.get_by_role("cell", name="18.250,00", exact=True)).to_be_visible()
+            expect(curve.get_by_role("img").get_by_text("18.250,00", exact=True)).to_have_count(0)
             expect(curve.get_by_text("Dipakai", exact=True)).to_have_count(0)
             assert curve.bounding_box()["width"] <= 512
             laycan = add_months(datetime.now(ZoneInfo("Asia/Jakarta")).date(), 2).isoformat()
@@ -588,12 +592,17 @@ with patch('pilog_cfr_dss.api.main.refresh_report', return_value=freightx), patc
             expect(hire).to_be_disabled()
             expect(hire).to_have_value("18.250")
             expect(calculate_forward).to_be_enabled()
-            calculate_forward.click()
-            expect(curve.get_by_text("Dipakai", exact=True)).to_be_visible()
+            with forward_page.expect_response("**/api/v1/evaluate") as calculated:
+                calculate_forward.click()
+            evaluation = calculated.value.json()
+            nominal = evaluation["result"]["classes"]["Handysize"]["nominal"]["minimum_offer_usd_mt"]
+            expect(curve.get_by_role("row").filter(has_text="Dipakai")).to_contain_text(nominal.replace(".", ","))
             with forward_page.expect_response("**/api/v1/cases/refresh-market") as refreshed:
                 forward_page.reload()
             assert refreshed.value.ok
-            assert refreshed.value.json()["forward"]["Handysize"]["selected"]["usd_day"] == "18250"
+            forward = refreshed.value.json()["forward"]["Handysize"]
+            assert forward["selected"]["usd_day"] == "18250"
+            assert forward["points"][1]["freight_usd_mt"] == nominal
             expect(curve.get_by_text("Dipakai", exact=True)).to_be_visible()
             assert not errors, errors
             browser.close()

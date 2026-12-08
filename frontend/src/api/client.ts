@@ -3,6 +3,7 @@ export type VesselClass = "Handysize" | "Supramax" | "Ultramax" | "SR" | "Handy 
 export type ForwardPoint = {
   month: string;
   usd_day?: string;
+  freight_usd_mt?: string;
   series?: string;
   provider?: string;
   source_url?: string;

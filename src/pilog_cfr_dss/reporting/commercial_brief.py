@@ -1,6 +1,6 @@
 """Presentation only: every amount and action comes from engine/rules."""
 from pilog_cfr_dss.reporting.formatting import input_message, number_text as n, price_time
-from pilog_cfr_dss.calculations.forward_hire import forward_hire
+from pilog_cfr_dss.calculations.freight_desk import forward_freight_curve
 from pilog_cfr_dss.models.freight_desk import COMMODITIES, is_current_gas, terms_code
 from pilog_cfr_dss.sources.freightx import REPORT_URL
 from pilog_cfr_dss.sources.shipandbunker import MARKETS, market_url
@@ -119,17 +119,17 @@ def commercial_brief(result, market=None):
         observed = observed or '—'
         lines += ["", f"Sewa {name} **{n(row['hire_rate_usd_day'])} USD/hari** · {clean(label)} · {observed}"]
     for name in result["classes"]:
-        forward = forward_hire(case, name)
+        forward = forward_freight_curve(case, name, result["classes"][name]["nominal"])
         if not forward or not forward["points"]:
             continue
-        lines += ["", f"### Kurva FFA · {name}", "",
-                  "| Bulan | USD/hari | Seri dan sumber | Tanggal quote |",
-                  "|---|---:|---|---|"]
+        lines += ["", f"### Freight berdasarkan FFA · {name}", "",
+                  "| Bulan | Freight (USD/MT) | Hire FFA (USD/hari) | Seri dan sumber | Tanggal quote |",
+                  "|---|---:|---:|---|---|"]
         active = (forward.get("selected") or {}).get("month") if forward["status"] == "applied" else None
         for point in forward["points"]:
             month = point["month"]
             if point.get("usd_day") is None:
-                lines.append(f"| {month} | — | Belum tersedia | — |")
+                lines.append(f"| {month} | - | - | Belum tersedia | - |")
                 continue
             source = f"[{clean(point['provider'])}]({point['source_url']}) · {point['series']}"
             if point["fallback"]:
@@ -137,7 +137,8 @@ def commercial_brief(result, market=None):
             if point["cached"]:
                 source += " · Data tersimpan"
             used = " (Dipakai)" if month == active else ""
-            lines.append(f"| {month}{used} | {n(point['usd_day'])} | {source} | {point['observed_on']} |")
+            freight = n(point.get("freight_usd_mt"), minimum=True)
+            lines.append(f"| {month}{used} | {freight} | {n(point['usd_day'])} | {source} | {point['observed_on']} |")
     lines += ["", "## Kapasitas dan tindakan", ""]
     for name, scenarios in result["classes"].items():
         row = scenarios["nominal"]

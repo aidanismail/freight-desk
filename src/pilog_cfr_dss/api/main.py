@@ -24,7 +24,7 @@ from pilog_cfr_dss.application.freight_desk import (
 from pilog_cfr_dss.calculations.ammonia import gas_density
 from pilog_cfr_dss.calculations.capacity import draft_capacity_scope
 from pilog_cfr_dss.calculations.forward_hire import forward_hire, laycan_date
-from pilog_cfr_dss.calculations.freight_desk import quantities, screen_vessel
+from pilog_cfr_dss.calculations.freight_desk import calculate, forward_freight_curve, quantities, screen_vessel
 from pilog_cfr_dss.calculations.port_time import working_windows
 from pilog_cfr_dss.models.freight_desk import (
     AMMONIA, AMMONIA_VOYAGE_SCOPE, CAPACITY_POLICY, COMMODITIES, DRY_VESSELS, FORMULA, FULL_TOLERANCE_SELECTION, GAS_FORMULA, SCHEMA, TERMS, VESSEL_CLASSES,
@@ -123,8 +123,9 @@ class CaseRequest(BaseModel):
     edits: dict = Field(default_factory=dict)
 
 
-class AmmoniaDefaultsRequest(CaseRequest):
+class MarketRefreshRequest(CaseRequest):
     fill_ammonia_defaults: bool = False
+    brief_vessel_class: Literal["Handysize", "Supramax", "Ultramax"] | None = None
 
 
 class EvaluationRequest(CaseRequest):
@@ -411,16 +412,21 @@ def create_app(root=ROOT):
         return {"case": serializable(case), "market_fallback": fallback}
 
     @app.post("/api/v1/cases/refresh-market")
-    def refresh_market(payload: AmmoniaDefaultsRequest, response: Response):
+    def refresh_market(payload: MarketRefreshRequest, response: Response):
         response.headers["Cache-Control"] = "no-store"
         case = editable_case(payload, root)
         prices = applied_market_prices(normalize_inputs(deepcopy(case)))
         if payload.fill_ammonia_defaults:
             fill_ammonia_planning_defaults(case, root)
         case, fallback = refresh_case_market(case, root)
+        prices_changed = prices != applied_market_prices(case)
+        forward = {family: forward_hire(case, family) for family in case["profiles"]}
+        family = payload.brief_vessel_class
+        if not prices_changed and family in forward and forward[family]:
+            nominal = calculate(case, vessel_class=family)["classes"][family]["nominal"]
+            forward[family] = forward_freight_curve(case, family, nominal)
         return {"case": serializable(case), "market_fallback": fallback,
-                "prices_changed": prices != applied_market_prices(case),
-                "forward": {family: forward_hire(case, family) for family in case["profiles"]},
+                "prices_changed": prices_changed, "forward": serializable(forward),
                 "market": serializable(market_context(case))}
 
     @app.post("/api/v1/cases/commodity")
@@ -493,8 +499,10 @@ def create_app(root=ROOT):
         if eligible_vessels is not None:
             result["eligible_vessels"] = eligible_vessels
         market = market_context(result["case"])
+        family = result.get("vessel_class") or next(iter(result["classes"]))
+        forward = forward_freight_curve(result["case"], family, result["classes"][family]["nominal"])
         return {"case": serializable(result["case"]), "result": serializable(result),
-                "forward": forward_hire(result["case"], result.get("vessel_class") or next(iter(result["classes"]))),
+                "forward": serializable(forward),
                 "brief": commercial_brief(result, market), "market": serializable(market), "package_format": SCHEMA,
                 "forked": fork}
 

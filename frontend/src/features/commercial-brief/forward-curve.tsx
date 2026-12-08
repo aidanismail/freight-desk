@@ -6,13 +6,9 @@ const checkLabel = new Intl.DateTimeFormat("id-ID", {
   day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta",
 });
 
-export function ffaRate(value: string) {
-  return fmt(value, Number.isInteger(Number(value)) ? 0 : 2);
-}
-
 export function ForwardCurve({ forward }: { forward: ForwardHire }) {
   const points = forward.points.map(point => ({
-    ...point, amount: point.usd_day ? Number(point.usd_day) : null
+    ...point, amount: point.freight_usd_mt == null ? null : Number(point.freight_usd_mt)
   }));
   const values = points.flatMap(point => point.amount == null ? [] : [point.amount]);
   const low = Math.min(...values);
@@ -22,13 +18,13 @@ export function ForwardCurve({ forward }: { forward: ForwardHire }) {
   const appliedMonth = forward.status === "applied" ? forward.selected?.month : undefined;
   const checked = forward.checked_at ? new Date(forward.checked_at) : null;
   return (
-    <section className="mt-4 max-w-lg rounded-lg border border-pilog-line bg-pilog-canvas/45 p-3" aria-label="Kurva FFA">
+    <section className="mt-4 max-w-lg rounded-lg border border-pilog-line bg-pilog-canvas/45 p-3" aria-label="Freight berdasarkan FFA">
       <div className="flex flex-wrap items-baseline justify-between gap-x-2">
-        <h3 className="mb-1 text-sm">Kurva FFA</h3>
+        <h3 className="mb-1 text-sm">Freight berdasarkan FFA</h3>
         {forward.proxy && <span className="text-xs text-pilog-muted">Supramax 10TC · Proxy Ultramax</span>}
       </div>
       {values.length > 0 && (
-        <svg viewBox="0 0 320 93" role="img" aria-label="Estimasi tarif FFA per bulan, USD per hari"
+        <svg viewBox="0 0 320 93" role="img" aria-label="Indikasi freight per bulan, USD per MT"
           className="mx-auto block w-full max-w-xs text-pilog-action">
           <path d="M16 70H304" fill="none" className="stroke-pilog-line" />
           {points.map((point, index) => {
@@ -41,7 +37,7 @@ export function ForwardCurve({ forward }: { forward: ForwardHire }) {
                     stroke="currentColor" strokeWidth="2" />}
                   <circle cx={x(index)} cy={y(point.amount)} r={point.month === appliedMonth ? 5 : 3.5} fill="currentColor" />
                   <text x={x(index)} y={y(point.amount) - 8} textAnchor="middle" fontSize="10" fill="currentColor">
-                    {ffaRate(point.usd_day!)}
+                    {fmt(point.freight_usd_mt)}
                   </text>
                 </>}
                 <text x={x(index)} y="86" textAnchor="middle" fontSize="10" className="fill-pilog-muted">{label}</text>
@@ -50,14 +46,15 @@ export function ForwardCurve({ forward }: { forward: ForwardHire }) {
           })}
         </svg>
       )}
-      {points.length ? <table className="w-full text-xs [&_td]:py-1 [&_th]:py-1">
-        <thead><tr><th>Bulan</th><th>USD/hari</th><th>Sumber</th></tr></thead>
+      {points.length ? <div className="overflow-x-auto"><table className="w-full text-xs [&_td]:py-1 [&_th]:py-1 [&_td:not(:last-child)]:pr-2 [&_th:not(:last-child)]:pr-2">
+        <thead><tr><th>Bulan</th><th>Freight (USD/MT)</th><th>Hire FFA (USD/hari)</th><th>Sumber</th></tr></thead>
         <tbody>
           {points.map(point => (
             <tr key={point.month} className={point.month === appliedMonth ? "bg-pilog-notice/70 font-semibold" : undefined}>
               <td>{monthLabel.format(new Date(`${point.month}-01T00:00:00Z`))}</td>
-              <td className="whitespace-nowrap tabular-nums">{point.usd_day ? ffaRate(point.usd_day) : "—"}
-                {point.month === appliedMonth && <span className="block text-pilog-action">Dipakai</span>}</td>
+              <td className="whitespace-nowrap tabular-nums">{fmt(point.freight_usd_mt)}
+                {point.amount != null && point.month === appliedMonth && <span className="block text-pilog-action">Dipakai</span>}</td>
+              <td className="whitespace-nowrap tabular-nums">{fmt(point.usd_day)}</td>
               <td>{point.source_url ? <a href={point.source_url} target="_blank" rel="noreferrer" className="underline">
                 {point.provider} · {point.series}
               </a> : "Belum tersedia"}
@@ -67,7 +64,7 @@ export function ForwardCurve({ forward }: { forward: ForwardHire }) {
             </tr>
           ))}
         </tbody>
-      </table> : <p className="text-xs text-pilog-muted">Kurva bulanan belum tersedia.</p>}
+      </table></div> : <p className="text-xs text-pilog-muted">Kurva bulanan belum tersedia.</p>}
       {checked && Number.isFinite(checked.getTime()) &&
         <p className="mt-2 text-xs text-pilog-muted">Dicek {checkLabel.format(checked)} WIB</p>}
     </section>
