@@ -236,15 +236,22 @@ def forward_freight_curve(case, family, nominal):
     with localcontext() as context:
         context.prec = 40
         payable = nominal.get("freight_paying_cargo_mt", nominal["cargo_mt"])
+
+        def reprice(quote):
+            hire = number(quote["usd_day"], "hire_usd_day", ZERO)
+            hire_cost = sum((daily_cost_usd(activity["days"], hire) for activity in nominal["ledger"]), ZERO)
+            _, indication = freight_rates(nominal["voyage_expenses_usd"] + hire_cost, payable)
+            return {**quote, "freight_usd_mt": indication}
+
         points = []
         for point in forward["points"]:
             if point.get("usd_day") is None:
                 points.append(point)
                 continue
-            hire = number(point["usd_day"], "hire_usd_day", ZERO)
-            hire_cost = sum((daily_cost_usd(activity["days"], hire) for activity in nominal["ledger"]), ZERO)
-            _, indication = freight_rates(nominal["voyage_expenses_usd"] + hire_cost, payable)
-            points.append({**point, "freight_usd_mt": indication})
+            priced = reprice(point)
+            if "range" in point:
+                priced["range"] = {side: reprice(quote) for side, quote in point["range"].items()}
+            points.append(priced)
     return {**forward, "points": points}
 
 

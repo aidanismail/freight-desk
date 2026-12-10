@@ -62,7 +62,7 @@ freightx["ffa_curve"] = {
     "observed_on": today.isoformat(), "fetched_at": datetime.now(timezone.utc).isoformat(),
     "series": {"HS7TC": monthly, "S10TC": monthly},
 }
-with patch('pilog_cfr_dss.api.main.refresh_report', return_value=freightx), patch('pilog_cfr_dss.api.main.refresh_ifchor', return_value=None), patch('pilog_cfr_dss.api.main.latest_report', return_value=freightx), patch('pilog_cfr_dss.application.freight_desk.latest_report', return_value=freightx), patch('pilog_cfr_dss.api.main.fetch_snapshot', side_effect=OSError), patch('pilog_cfr_dss.api.main.verify_benchmarks', side_effect=OSError), patch('pilog_cfr_dss.api.main.fetch_prices', side_effect=bunker), patch('pilog_cfr_dss.api.main.read_prices', return_value=None), patch('pilog_cfr_dss.api.main.save_prices'):
+with patch('pilog_cfr_dss.api.main.refresh_report', return_value=freightx), patch('pilog_cfr_dss.api.main.refresh_ifchor', return_value=None), patch('pilog_cfr_dss.api.main.fetch_braemar', return_value=None), patch('pilog_cfr_dss.api.main.latest_report', return_value=freightx), patch('pilog_cfr_dss.application.freight_desk.latest_report', return_value=freightx), patch('pilog_cfr_dss.api.main.fetch_snapshot', side_effect=OSError), patch('pilog_cfr_dss.api.main.verify_benchmarks', side_effect=OSError), patch('pilog_cfr_dss.api.main.fetch_prices', side_effect=bunker), patch('pilog_cfr_dss.api.main.read_prices', return_value=None), patch('pilog_cfr_dss.api.main.save_prices'):
     uvicorn.run(create_app(), host='127.0.0.1', port=int(sys.argv[1]))
 """
     server = subprocess.Popen([sys.executable, "-B", "-c", code, str(port)], cwd=ROOT)
@@ -578,14 +578,23 @@ with patch('pilog_cfr_dss.api.main.refresh_report', return_value=freightx), patc
             expect(calculate_forward).to_be_enabled(timeout=30000)
             calculate_forward.click()
             curve = forward_page.get_by_role("region", name="Freight berdasarkan FFA")
-            expect(curve.get_by_role("img")).to_be_visible()
-            expect(curve.get_by_role("row")).to_have_count(4)
+            chart = curve.get_by_role("img")
+            expect(chart).to_be_visible()
+            expect(chart.locator("polygon[class*='fill-emerald']")).to_have_count(2)
+            expect(chart.locator("polygon[class*='fill-rose']")).to_have_count(2)
+            expect(curve.get_by_role("row")).to_have_count(13)
             expect(curve.get_by_role("columnheader", name="Freight (USD/MT)")).to_be_visible()
             expect(curve.get_by_role("columnheader", name="Hire FFA (USD/hari)")).to_be_visible()
-            expect(curve.get_by_role("cell", name="18.250,00", exact=True)).to_be_visible()
-            expect(curve.get_by_role("img").get_by_text("18.250,00", exact=True)).to_have_count(0)
+            expect(curve.get_by_role("cell", name="18.000,00–18.500,00", exact=True)).to_be_visible()
+            expect(curve.get_by_text("Braemar belum tersedia.", exact=True)).to_be_visible()
             expect(curve.get_by_text("Dipakai", exact=True)).to_have_count(0)
-            assert curve.bounding_box()["width"] <= 512
+            assert curve.bounding_box()["width"] > 650
+            assert chart.bounding_box()["height"] >= 280
+            assert curve.get_by_role("table").evaluate("(table) => table.parentElement.clientHeight >= table.offsetHeight")
+            forward_page.set_viewport_size({"width": 390, "height": 844})
+            expect(chart).to_have_attribute("viewBox", re.compile(r" 220$"))
+            assert curve.bounding_box()["width"] <= 390
+            forward_page.set_viewport_size({"width": 1280, "height": 960})
             laycan = add_months(datetime.now(ZoneInfo("Asia/Jakarta")).date(), 2).isoformat()
             forward_page.get_by_label("Tanggal awal laycan (opsional)", exact=True).fill(laycan)
             hire = forward_page.get_by_label("Handysize (USD/hari)", exact=True)

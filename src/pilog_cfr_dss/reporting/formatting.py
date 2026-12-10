@@ -21,7 +21,7 @@ INPUT_MESSAGES = {
     "HIRE_MUST_BE_POSITIVE": "Isi tarif sewa kapal lebih dari 0 USD/hari.",
     "INVALID_LAYCAN_DATE": "Tanggal awal laycan tidak valid.",
     "FFA_MONTH_UNAVAILABLE": "Quote FFA bulanan untuk laycan belum tersedia.",
-    "FFA_OUTSIDE_HORIZON": "Laycan di luar batas tiga bulan untuk estimasi FFA.",
+    "FFA_OUTSIDE_HORIZON": "Laycan di luar periode estimasi FFA yang didukung.",
     "INVALID_OR_DUPLICATE_OTHER_COST": "Periksa biaya tambahan dan hapus baris yang ganda.",
     "CASE_PACKAGE_HASH_MISMATCH": "Isi file kasus telah berubah. Buka file asli yang diekspor dari Freight Desk.",
     "GAS_TRANSFER_REQUIRED": "Pilih metode transfer di terminal muat dan bongkar.",

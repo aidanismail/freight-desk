@@ -24,6 +24,7 @@ class FreightApiTests(TestCase):
     def setUp(self):
         self.client = TestClient(create_app())
         self.enterContext(patch("pilog_cfr_dss.api.main.refresh_ifchor", return_value=None))
+        self.enterContext(patch("pilog_cfr_dss.api.main.fetch_braemar", return_value=None))
         self.freightx = json.loads(PACKAGED_FREIGHTX.read_text(encoding="utf-8"))
         self.enterContext(patch("pilog_cfr_dss.api.main.latest_report", return_value=self.freightx))
         self.enterContext(patch("pilog_cfr_dss.application.freight_desk.latest_report", return_value=self.freightx))
@@ -434,17 +435,45 @@ class FreightApiTests(TestCase):
         spot_without_march = self.client.post("/api/v1/evaluate", json={"case": case, "vessel_class": "Supramax"}).json()
         self.assertEqual(spot_without_march["forward"]["points"][-1], {"month": "2027-03"})
 
-    def test_market_refresh_attempts_both_forward_feeds_again(self):
-        from tests.unit.test_forward_hire import market, NOW
+    def test_extended_horizon_repricings_drive_brief_and_laycan(self):
+        from tests.unit.test_forward_hire import extended_market
 
-        forward = market()
+        case = {**self.market_case(), "ffa_market": extended_market()}
+        response = self.client.post("/api/v1/evaluate", json={
+            "case": case, "vessel_class": "Supramax", "edits": {"laycan_on": "2027-05-20"},
+        })
+        self.assertEqual(response.status_code, 200, response.text)
+        data = response.json()
+        forward = data["forward"]
+        self.assertEqual(forward["selected"]["contract_period"], "2027-Q2")
+        nominal = data["result"]["classes"]["Supramax"]["nominal"]
+        may = forward["points"][4]
+        self.assertEqual(nominal["hire_rate_usd_day"], "18100")
+        self.assertEqual(may["freight_usd_mt"], nominal["minimum_offer_usd_mt"])
+        self.assertEqual(may["freight_usd_mt"], forward["points"][5]["freight_usd_mt"])
+        self.assertIn("18.000,00–18.200,00", data["brief"])
+        with localcontext() as ctx:
+            ctx.prec = 40
+            for side in ("low", "high"):
+                bound = may["range"][side]
+                total = Decimal(nominal["days"]) * Decimal(bound["usd_day"]) + Decimal(nominal["voyage_expenses_usd"])
+                expected = (total / Decimal(nominal["freight_paying_cargo_mt"])).quantize(
+                    Decimal("0.01"), rounding=ROUND_CEILING
+                )
+                self.assertEqual(Decimal(bound["freight_usd_mt"]), expected)
+
+    def test_market_refresh_attempts_all_forward_feeds_again(self):
+        from tests.unit.test_forward_hire import extended_market, NOW
+
+        forward = extended_market()
         freightx = {**self.freightx, "ffa_curve": forward["freightx"]}
         with patch("pilog_cfr_dss.api.main.datetime", wraps=datetime) as clock, patch(
                 "pilog_cfr_dss.api.main.bunker_snapshot", return_value=self.bunker("Singapore")), patch(
                 "pilog_cfr_dss.api.main.fearnpulse_snapshot", return_value=(None, True)), patch(
                 "pilog_cfr_dss.api.main.baltic_status", return_value={"status": "verified"}), patch(
                 "pilog_cfr_dss.api.main.refresh_report", side_effect=[freightx, self.freightx]) as fx, patch(
-                "pilog_cfr_dss.api.main.refresh_ifchor", side_effect=[forward["ifchor"], None]) as ifchor:
+                "pilog_cfr_dss.api.main.refresh_ifchor", side_effect=[forward["ifchor"], None]) as ifchor, patch(
+                "pilog_cfr_dss.api.main.fetch_braemar", side_effect=[forward["braemar"], None]) as braemar:
             clock.now.return_value = NOW
             case = {**self.market_case(), "laycan_on": "2027-02-07"}
             for cached in (False, True):
@@ -454,9 +483,11 @@ class FreightApiTests(TestCase):
                 data = response.json()
                 self.assertEqual(data["forward"]["Supramax"]["selected"]["usd_day"], "17200")
                 self.assertEqual(data["forward"]["Supramax"]["selected"]["cached"], cached)
+                self.assertEqual(data["forward"]["Supramax"]["source_status"]["braemar"], "cached" if cached else "fetched")
                 case = data["case"]
         self.assertEqual(fx.call_args_list, [call(ROOT), call(ROOT)])
         self.assertEqual(ifchor.call_args_list, [call(ROOT, NOW), call(ROOT, NOW)])
+        self.assertEqual(braemar.call_args_list, [call(NOW), call(NOW)])
 
     def test_route_reprices_bunker_and_hire_and_preserves_manual_inputs(self):
         barranquilla = ["Barranquilla", "Colombia"]

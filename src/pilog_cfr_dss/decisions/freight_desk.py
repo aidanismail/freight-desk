@@ -6,7 +6,7 @@ def recommend(result):
     if not feasible:
         errors = {row.get("error") for row in nominal}
         for code, action in (
-                ("FFA_OUTSIDE_HORIZON", "Pilih laycan dalam batas tiga bulan untuk memakai estimasi FFA."),
+                ("FFA_OUTSIDE_HORIZON", "Pilih laycan dalam periode FFA yang didukung."),
                 ("FFA_MONTH_UNAVAILABLE", "Quote FFA bulanan belum tersedia. Coba perbarui data pasar.")):
             if code in errors:
                 return {"action": action, "status": "REVISE", "selected": [], "reasons": [code]}
