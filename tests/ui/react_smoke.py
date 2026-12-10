@@ -42,6 +42,7 @@ import uvicorn
 sys.path.insert(0, 'src')
 from freight_desk.api.main import create_app
 from freight_desk.calculations.forward_hire import add_months
+from freight_desk.sources.fearnpulse import latest_saved
 from freight_desk.sources.shipandbunker import market_url
 from zoneinfo import ZoneInfo
 def bunker(market):
@@ -62,7 +63,18 @@ freightx["ffa_curve"] = {
     "observed_on": today.isoformat(), "fetched_at": datetime.now(timezone.utc).isoformat(),
     "series": {"HS7TC": monthly, "S10TC": monthly},
 }
-with patch('freight_desk.api.main.refresh_report', return_value=freightx), patch('freight_desk.api.main.refresh_ifchor', return_value=None), patch('freight_desk.api.main.fetch_braemar', return_value=None), patch('freight_desk.api.main.latest_report', return_value=freightx), patch('freight_desk.application.freight_desk.latest_report', return_value=freightx), patch('freight_desk.api.main.fetch_snapshot', side_effect=OSError), patch('freight_desk.api.main.verify_benchmarks', side_effect=OSError), patch('freight_desk.api.main.fetch_prices', side_effect=bunker), patch('freight_desk.api.main.read_prices', return_value=None), patch('freight_desk.api.main.save_prices'):
+with (
+    patch('freight_desk.api.main.refresh_report', return_value=freightx),
+    patch('freight_desk.api.main.refresh_ifchor', return_value=None),
+    patch('freight_desk.api.main.fetch_braemar', return_value=None),
+    patch('freight_desk.api.main.latest_report', return_value=freightx),
+    patch('freight_desk.application.freight_desk.latest_report', return_value=freightx),
+    patch('freight_desk.api.main.fearnpulse_snapshot', return_value=(latest_saved(Path.cwd()), True)),
+    patch('freight_desk.api.main.verify_benchmarks', side_effect=OSError),
+    patch('freight_desk.api.main.fetch_prices', side_effect=bunker),
+    patch('freight_desk.api.main.read_prices', return_value=None),
+    patch('freight_desk.api.main.save_prices'),
+):
     uvicorn.run(create_app(), host='127.0.0.1', port=int(sys.argv[1]))
 """
     server = subprocess.Popen([sys.executable, "-B", "-c", code, str(port)], cwd=ROOT)
