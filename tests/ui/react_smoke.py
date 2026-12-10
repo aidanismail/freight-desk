@@ -612,10 +612,15 @@ with (
                 expect(curve.get_by_text("Acuan", exact=True)).to_have_count(0)
                 expect(curve.get_by_role("row")).to_have_count(13)
                 expect(curve.get_by_role("columnheader")).to_have_text(["Bulan", f"{label} ({unit})", "Sumber batas"])
-                assert curve.bounding_box()["width"] > 650
-                assert chart.bounding_box()["height"] >= 280
+                assert chart.bounding_box()["height"] >= 220
                 assert curve.get_by_role("table").evaluate("(table) => table.parentElement.clientHeight >= table.offsetHeight")
+                assert curve.get_by_role("table").evaluate("(table) => table.parentElement.scrollWidth <= table.parentElement.clientWidth")
                 assert curve.locator("tr[aria-current=true]").count() == 0
+            desktop_freight = freight_curve.bounding_box()
+            desktop_hire = hire_curve.bounding_box()
+            assert abs(desktop_freight["y"] - desktop_hire["y"]) < 1
+            assert desktop_freight["x"] + desktop_freight["width"] < desktop_hire["x"]
+            assert abs(desktop_freight["width"] - desktop_hire["width"]) < 1
             hire_range = "18.000,00–18.500,00"
             expect(hire_curve.get_by_role("cell", name=hire_range, exact=True)).to_be_visible()
             expect(freight_curve.get_by_role("cell", name=hire_range, exact=True)).to_have_count(0)
@@ -629,6 +634,11 @@ with (
             for curve, _, _ in curves:
                 expect(curve.get_by_role("img")).to_have_attribute("viewBox", re.compile(r" 220$"))
                 assert curve.bounding_box()["width"] <= 390
+            mobile_freight = freight_curve.bounding_box()
+            mobile_hire = hire_curve.bounding_box()
+            assert abs(mobile_freight["x"] - mobile_hire["x"]) < 1
+            assert mobile_freight["y"] + mobile_freight["height"] < mobile_hire["y"]
+            assert forward_page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
             forward_page.set_viewport_size({"width": 1280, "height": 960})
             laycan = add_months(datetime.now(ZoneInfo("Asia/Jakarta")).date(), 2).isoformat()
             forward_page.get_by_label("Tanggal awal laycan (opsional)", exact=True).fill(laycan)

@@ -142,13 +142,13 @@ function ForwardSection({ forward, metric, appliedMonth }: {
         {metric.field === "usd_day" && forward.proxy && <span className="text-xs text-freight-muted">Supramax 10TC · Proxy Ultramax</span>}
       </div>
       {points.some(point => point.values) && <ForwardChart points={points} metric={metric} />}
-      {points.length ? <div className="mt-4 overflow-x-auto"><table className="w-full text-sm [&_td]:py-2 [&_th]:py-2 [&_td:not(:last-child)]:pr-3 [&_th:not(:last-child)]:pr-3">
+      {points.length ? <div className="mt-4 overflow-x-auto"><table className="w-full text-sm [&_td]:px-2 [&_td]:py-2 [&_th]:px-2 [&_th]:py-2">
         <thead><tr><th scope="col">Bulan</th><th scope="col">{metric.label} ({metric.unit})</th><th scope="col">Sumber batas</th></tr></thead>
         <tbody>
           {points.map(point => (
             <tr key={point.month} aria-current={point.month === appliedMonth ? true : undefined}
               className={point.month === appliedMonth ? "bg-freight-notice/70 font-semibold" : undefined}>
-              <td>{monthLabel.format(new Date(`${point.month}-01T00:00:00Z`))}
+              <td className="whitespace-nowrap">{monthLabel.format(new Date(`${point.month}-01T00:00:00Z`))}
                 {point.contract_period?.includes("-Q") && <span className="block whitespace-nowrap text-freight-muted">
                   {point.contract_period.split("-").reverse().join(" ")}
                 </span>}</td>
@@ -175,8 +175,10 @@ export function ForwardCurve({ forward }: { forward: ForwardHire }) {
   const unavailable = Object.entries(forward.source_status ?? {}).filter(([, status]) => status === "unavailable");
   const checkedLabel = checked && Number.isFinite(checked.getTime()) ? checkLabel.format(checked) : null;
   return (
-    <div className="mt-4 space-y-4">
-      {metrics.map(metric => <ForwardSection key={metric.field} forward={forward} metric={metric} appliedMonth={appliedMonth} />)}
+    <div className="@container mt-4 space-y-4">
+      <div className="grid grid-cols-1 items-start gap-4 @min-[54rem]:grid-cols-2">
+        {metrics.map(metric => <ForwardSection key={metric.field} forward={forward} metric={metric} appliedMonth={appliedMonth} />)}
+      </div>
       {(unavailable.length > 0 || checkedLabel) && (
         <div className="px-1 text-xs text-freight-muted">
           {unavailable.map(([source]) => (
