@@ -5,17 +5,17 @@ import json
 from pathlib import Path
 import sys
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"src"))
-from pilog_cfr_dss.application.freight_desk import default_case,evaluate,export_case,import_case,serializable
-from pilog_cfr_dss.api.main import bunker_snapshot, refresh_case_market, update_bunker_for_route
-from pilog_cfr_dss.sources.fearnpulse import latest_saved
-from pilog_cfr_dss.sources.fertilizer_reports import market_context
-from pilog_cfr_dss.sources.shipandbunker import GRADES
-from pilog_cfr_dss.reporting.commercial_brief import commercial_brief
+from freight_desk.application.freight_desk import default_case,evaluate,export_case,import_case,serializable
+from freight_desk.api.main import bunker_snapshot, refresh_case_market, update_bunker_for_route
+from freight_desk.sources.fearnpulse import latest_saved
+from freight_desk.sources.fertilizer_reports import market_context
+from freight_desk.sources.shipandbunker import GRADES
+from freight_desk.reporting.commercial_brief import commercial_brief
 ROOT=Path(__file__).resolve().parents[1]
 
 def main():
-    parser=argparse.ArgumentParser(description="PILOG Freight Desk")
-    parser.add_argument("--package",type=Path,help="Replay an exported PILOG-FREIGHT.1 package offline")
+    parser=argparse.ArgumentParser(description="Freight Desk")
+    parser.add_argument("--package",type=Path,help="Replay an exported Freight Desk case offline")
     parser.add_argument("--refresh",action="store_true")
     parser.add_argument("--output-root",type=Path,default=ROOT/"runtime/latest_freight")
     args=parser.parse_args()

@@ -3,7 +3,7 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Iterable
 
-from pilog_cfr_dss.models.contracts import CostLine
+from freight_desk.models.contracts import CostLine
 
 
 def port_expenses_total(values):

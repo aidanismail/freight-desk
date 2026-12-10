@@ -8,5 +8,5 @@ services:
     branch: dev
     autoDeployTrigger: checksPass
     buildCommand: python -m pip install -r requirements.txt && npm --prefix frontend ci && npm --prefix frontend run build
-    startCommand: python -m uvicorn pilog_cfr_dss.api.main:app --app-dir src --host 0.0.0.0 --port "$PORT"
+    startCommand: python -m uvicorn freight_desk.api.main:app --app-dir src --host 0.0.0.0 --port "$PORT"
     healthCheckPath: /api/v1/health

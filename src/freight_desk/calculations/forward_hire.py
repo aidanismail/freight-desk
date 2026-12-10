@@ -1,8 +1,8 @@
 """Select a monthly forward benchmark using the case's recorded market date."""
 from calendar import monthrange
 from datetime import date
-from pilog_cfr_dss.models.freight_desk import AMMONIA
-from pilog_cfr_dss.validation.numbers import number
+from freight_desk.models.freight_desk import AMMONIA
+from freight_desk.validation.numbers import number
 
 FORWARD_SERIES = {"Handysize": "HS7TC", "Supramax": "S10TC", "Ultramax": "S10TC"}
 FORWARD_HORIZON_MONTHS = 12

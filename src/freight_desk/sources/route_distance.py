@@ -6,7 +6,7 @@ from pathlib import Path
 import json
 import re
 
-from pilog_cfr_dss.validation.numbers import number
+from freight_desk.validation.numbers import number
 
 
 def _valid_coordinates(point):

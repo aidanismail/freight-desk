@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 
 import requests
 
-from pilog_cfr_dss.models.freight_desk import GRADES
+from freight_desk.models.freight_desk import GRADES
 
 BASE_URL = "https://shipandbunker.com/prices"
 MARKETS = {
@@ -155,7 +155,7 @@ def parse_prices(html: str, fetched_at: datetime, market: str = "Singapore") -> 
 
 
 def fetch_prices(market: str = "Singapore") -> dict:
-    with requests.get(market_url(market), headers={"User-Agent": "PILOG Freight Desk/1.0",
+    with requests.get(market_url(market), headers={"User-Agent": "Freight Desk/1.0",
                                    "Accept": "text/html", "Cache-Control": "no-cache"},
                       timeout=(4, 8), stream=True) as response:
         response.raise_for_status()

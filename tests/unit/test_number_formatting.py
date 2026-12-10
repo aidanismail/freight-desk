@@ -4,7 +4,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
-from pilog_cfr_dss.reporting.formatting import number_text, percent_text
+from freight_desk.reporting.formatting import number_text, percent_text
 
 
 class NumberFormattingTests(unittest.TestCase):

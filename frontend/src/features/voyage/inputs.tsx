@@ -65,7 +65,7 @@ export function Voyage({
     <>
       <section className="workspace-section">
         <h2 className="font-black">Rute dan Muatan</h2>
-        <p className="mb-3 text-xs text-pilog-muted"><span className="text-pilog-danger">*</span> Wajib diisi</p>
+        <p className="mb-3 text-xs text-freight-muted"><span className="text-freight-danger">*</span> Wajib diisi</p>
         <div className="form-grid mb-3 grid grid-cols-1 gap-3.5 min-[681px]:grid-cols-2 [&>*]:min-w-0">
           {(["load", "discharge"] as const).map((side) => (
             <PortPicker
@@ -105,7 +105,7 @@ export function Voyage({
             value={get("laycan_on")} change={value => edit("laycan_on", value || null)} />}
         </div>
         {get("distance_nm") == null && (
-          <p className="mt-2 mb-3.5 rounded-md bg-pilog-notice px-3.5 py-2.5">
+          <p className="mt-2 mb-3.5 rounded-md bg-freight-notice px-3.5 py-2.5">
             Jarak laut belum tersedia. Masukkan jarak dalam mil laut (NM).
           </p>
         )}
@@ -116,14 +116,14 @@ export function Voyage({
           ["transfer_value", "port_da_usd"].some(key =>
             caseData.sources[`ports.${side}.${key}`]?.status === "default_assumption"
           )
-        ) && <p className="mb-3 text-sm text-pilog-muted">Nilai awal untuk estimasi. Sesuaikan dengan data terminal.</p>}
+        ) && <p className="mb-3 text-sm text-freight-muted">Nilai awal untuk estimasi. Sesuaikan dengan data terminal.</p>}
         <div className="mb-3 grid grid-cols-1 gap-3.5 min-[681px]:grid-cols-2 [&>*]:min-w-0">
           {(["load", "discharge"] as const).map((side) => {
             const path = `ports.${side}`;
             return (
               <div
                 key={side}
-                className="rounded-lg border border-pilog-line bg-pilog-canvas/45 p-3.5 sm:p-4"
+                className="rounded-lg border border-freight-line bg-freight-canvas/45 p-3.5 sm:p-4"
               >
                 <h3>{side === "load" ? "Pemuatan" : "Pembongkaran"}</h3>
                 <PortOperationFields side={side} gas={currentGas} catalog={catalog}
@@ -149,11 +149,11 @@ export function Voyage({
           {field("bunker_delay_days", "Waktu tambahan untuk bunkering (hari)", true, "0")}
         </div>
         {marketFuel?.snapshot_status === "unavailable" ? (
-          <p className="mb-3 text-sm text-pilog-muted">
+          <p className="mb-3 text-sm text-freight-muted">
             Harga bunker {marketName ? `${marketName} ` : ""}belum tersedia. Isi harga untuk menghitung freight.
           </p>
         ) : marketLink && marketFuel && (
-          <p className="mb-3 text-sm text-pilog-muted">
+          <p className="mb-3 text-sm text-freight-muted">
             <a className="underline" href={marketLink} target="_blank" rel="noreferrer">
               Ship &amp; Bunker {String(marketName)}
             </a>

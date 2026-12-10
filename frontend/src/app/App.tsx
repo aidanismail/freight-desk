@@ -21,7 +21,7 @@ import { SpreadMatrix } from "../features/spread-matrix/matrix";
 import { CaseHistory } from "../features/case-history/sidebar";
 import {
   caseFilename,
-  historyPrefix,
+  isHistoryStorageKey,
   readDraft,
   readHistory,
   removeCalculation,
@@ -29,7 +29,6 @@ import {
   storeDraft,
   type HistoryEntry
 } from "../features/case-history/storage";
-import logo from "../assets/pilog.png";
 
 const capacityFields = [
   "dwt_mt",
@@ -250,7 +249,7 @@ export function App() {
   }, [capacityInput]);
   useEffect(() => {
     function syncHistory(event: StorageEvent) {
-      if (event.key === null || event.key.startsWith(historyPrefix))
+      if (event.key === null || isHistoryStorageKey(event.key))
         setHistory(readHistory());
     }
     window.addEventListener("storage", syncHistory);
@@ -437,15 +436,10 @@ export function App() {
   }
   return (
     <>
-      <header className="border-b border-pilog-line bg-white">
+      <header className="border-b border-freight-line bg-white">
         <div className="mx-auto flex max-w-[1480px] flex-wrap items-center gap-x-5 gap-y-3 px-4 py-4 sm:px-7">
-          <img
-            className="h-9 w-auto shrink-0 object-contain sm:h-11"
-            src={logo}
-            alt="Pupuk Indonesia Logistik"
-          />
           <div className="min-w-0 flex-1">
-            <h1 className="font-bold">PILOG Freight Desk</h1>
+            <h1 className="font-bold">Freight Desk</h1>
           </div>
           <div className="flex w-full flex-wrap items-center gap-1.5 sm:w-auto">
             <Button
@@ -509,7 +503,7 @@ export function App() {
         <main className="min-w-0">
           {busy && (
             <p
-              className="mt-2 mb-3.5 rounded-md bg-pilog-notice px-3.5 py-2.5"
+              className="mt-2 mb-3.5 rounded-md bg-freight-notice px-3.5 py-2.5"
               role="status"
             >
               {busy}
@@ -517,7 +511,7 @@ export function App() {
           )}
           {error && (
             <p
-              className="mt-2 mb-3.5 rounded-md bg-pilog-error px-3.5 py-2.5 text-pilog-danger"
+              className="mt-2 mb-3.5 rounded-md bg-freight-error px-3.5 py-2.5 text-freight-danger"
               role="alert"
             >
               {error}
@@ -525,25 +519,25 @@ export function App() {
           )}
           {historyError && (
             <p
-              className="mb-3.5 rounded-md bg-pilog-error px-3.5 py-2.5 text-pilog-danger"
+              className="mb-3.5 rounded-md bg-freight-error px-3.5 py-2.5 text-freight-danger"
               role="alert"
             >
               {historyError}
             </p>
           )}
           {marketChanged && (
-            <p className="mt-2 mb-3.5 rounded-md bg-pilog-notice px-3.5 py-2.5">
+            <p className="mt-2 mb-3.5 rounded-md bg-freight-notice px-3.5 py-2.5">
               Tarif pasar berubah. Hitung ulang freight untuk memperbarui brief.
             </p>
           )}
           {catalog && caseData && (
             <>
               {needsOneWayRecalculation(caseData) && (
-                <p className="mb-3 text-sm text-pilog-muted">Hitung Freight untuk memperbarui kasus ini ke basis satu arah.</p>
+                <p className="mb-3 text-sm text-freight-muted">Hitung Freight untuk memperbarui kasus ini ke basis satu arah.</p>
               )}
               {needsAmmoniaDefaults(caseData, edits) && (
                 <div className="mb-3 flex flex-wrap items-center gap-3">
-                  <p className="text-sm text-pilog-muted">Ada input amonia yang masih kosong.</p>
+                  <p className="text-sm text-freight-muted">Ada input amonia yang masih kosong.</p>
                   <Button variant="outline" disabled={Boolean(busy)} onClick={() => void upgradeAmmonia()}>
                     Salin dengan default amonia
                   </Button>

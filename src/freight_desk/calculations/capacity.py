@@ -3,7 +3,7 @@ from __future__ import annotations
 from decimal import Decimal
 from datetime import date
 
-from pilog_cfr_dss.validation.numbers import number
+from freight_desk.validation.numbers import number
 
 ZERO = Decimal(0)
 DRAFT_CONDITIONS = {"load": "load_departure", "discharge": "discharge_arrival"}
@@ -179,7 +179,7 @@ def gross_dwt_screen(dwt_mt: Decimal, cargo_mt: Decimal, min_dwt_mt: Decimal, ma
 
 def bulk_capacity(profile: dict, cargo: Decimal, sf: Decimal, draft_limits: list) -> dict:
     """Weight/volume screen and labelled linear-TPC draft approximation."""
-    from pilog_cfr_dss.validation.numbers import number
+    from freight_desk.validation.numbers import number
     grain = number(profile["grain_m3"], "grain_m3")
     if sf <= 0:
         raise ValueError("INVALID_STOWAGE_FACTOR")
@@ -189,7 +189,7 @@ def bulk_capacity(profile: dict, cargo: Decimal, sf: Decimal, draft_limits: list
 
 def cargo_limits(profile, cargo, draft_limits, *, usable_volume_m3, required_volume_m3,
                  volume_limit_mt, certified_limit_mt=None):
-    from pilog_cfr_dss.validation.numbers import number
+    from freight_desk.validation.numbers import number
     dwt = number(profile["dwt_mt"], "dwt_mt")
     allowance = sum((number(profile[key], key, Decimal(0))
                      for key in ("bunkers_allowance_mt", "constants_allowance_mt")), Decimal(0))

@@ -2,8 +2,8 @@
 from datetime import datetime, time, timedelta, timezone
 from decimal import Decimal, ROUND_CEILING
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
-from pilog_cfr_dss.models.freight_desk import TERMS
-from pilog_cfr_dss.validation.numbers import number
+from freight_desk.models.freight_desk import TERMS
+from freight_desk.validation.numbers import number
 
 DAY = Decimal(86400)
 

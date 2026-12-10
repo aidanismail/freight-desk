@@ -5,9 +5,9 @@ from json import loads
 from pathlib import Path
 from unittest import TestCase
 
-from pilog_cfr_dss.application.freight_desk import default_case, override, set_commodity
-from pilog_cfr_dss.calculations.ammonia import ammonia_capacity, transfer_days
-from pilog_cfr_dss.calculations.freight_desk import calculate, screen_nominal_vessel
+from freight_desk.application.freight_desk import default_case, override, set_commodity
+from freight_desk.calculations.ammonia import ammonia_capacity, transfer_days
+from freight_desk.calculations.freight_desk import calculate, screen_nominal_vessel
 
 ROOT = Path(__file__).resolve().parents[2]
 GOLDEN = loads((ROOT / "tests/fixtures/ammonia_fd5_golden.json").read_text(encoding="utf-8"))

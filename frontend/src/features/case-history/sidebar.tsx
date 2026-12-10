@@ -51,8 +51,8 @@ export function CaseHistory({
       aria-label="Riwayat kasus"
       className="min-w-0 self-start lg:sticky lg:top-5"
     >
-      <div className="overflow-hidden rounded-xl border border-pilog-line bg-white shadow-xs">
-        <h2 className="mb-0 hidden items-center gap-2 border-b border-pilog-line px-4 py-3.5 text-sm lg:flex">
+      <div className="overflow-hidden rounded-xl border border-freight-line bg-white shadow-xs">
+        <h2 className="mb-0 hidden items-center gap-2 border-b border-freight-line px-4 py-3.5 text-sm lg:flex">
           <History aria-hidden className="size-4" /> Riwayat kasus
         </h2>
         <Button
@@ -63,7 +63,7 @@ export function CaseHistory({
           onClick={() => setExpanded(!expanded)}
         >
           <History aria-hidden /> Riwayat kasus
-          <span className="text-xs text-pilog-muted">{cards.length}</span>
+          <span className="text-xs text-freight-muted">{cards.length}</span>
           <ChevronDown
             aria-hidden
             className={cn("ml-auto", expanded && "rotate-180")}
@@ -77,7 +77,7 @@ export function CaseHistory({
           )}
         >
           {cards.length === 0 ? (
-            <p className="px-2 py-2 text-sm text-pilog-muted">
+            <p className="px-2 py-2 text-sm text-freight-muted">
               Belum ada kasus.
             </p>
           ) : (
@@ -99,8 +99,8 @@ export function CaseHistory({
                     className={cn(
                       "rounded-lg border px-2 py-1",
                       isActive
-                        ? "border-pilog-line bg-pilog-notice"
-                        : "border-transparent hover:bg-pilog-canvas"
+                        ? "border-freight-line bg-freight-notice"
+                        : "border-transparent hover:bg-freight-canvas"
                     )}
                   >
                     <div className="flex items-start gap-1">
@@ -119,7 +119,7 @@ export function CaseHistory({
                             onChange={(event) => setRename({ id, name: event.target.value })}
                           />
                           <Button type="submit" size="icon" variant="ghost"
-                            className="size-8 shrink-0 hover:bg-pilog-primary/15 hover:text-pilog-primary"
+                            className="size-8 shrink-0 hover:bg-freight-primary/15 hover:text-freight-primary"
                             aria-label="Simpan nama" title="Simpan nama" disabled={disabled}>
                             <Check aria-hidden />
                           </Button>
@@ -139,7 +139,7 @@ export function CaseHistory({
                           ) : <p className="min-w-0 flex-1 px-1 py-1.5 text-sm font-semibold wrap-anywhere">{label}</p>}
                           {isActive && (
                             <Button type="button" variant="ghost" size="icon"
-                              className="size-7 shrink-0 hover:bg-pilog-primary/15 hover:text-pilog-primary [&_svg]:size-3.5"
+                              className="size-7 shrink-0 hover:bg-freight-primary/15 hover:text-freight-primary [&_svg]:size-3.5"
                               aria-label="Ubah nama kasus" title="Ubah nama kasus" disabled={disabled}
                               onClick={() => setRename({ id, name: case_name ?? "" })}>
                               <Pencil aria-hidden />
@@ -148,16 +148,16 @@ export function CaseHistory({
                         </>
                       )}
                     </div>
-                    <p className="px-1 text-xs wrap-anywhere text-pilog-muted">
+                    <p className="px-1 text-xs wrap-anywhere text-freight-muted">
                       {[case_name && route, product, cargo_mt && fmt(cargo_mt, 0) + " MT",
                         !isDraft && entry?.evaluation.result.vessel_class].filter(Boolean).join(" · ")}
                     </p>
                     <div className="flex flex-wrap items-center justify-between gap-x-1 gap-y-0.5 pl-1">
-                      {!isDraft && entry ? <time dateTime={entry.savedAt} className="text-xs text-pilog-muted">{date}</time>
-                        : <span className="pb-1 text-xs text-pilog-muted">Draf</span>}
+                      {!isDraft && entry ? <time dateTime={entry.savedAt} className="text-xs text-freight-muted">{date}</time>
+                        : <span className="pb-1 text-xs text-freight-muted">Draf</span>}
                       {entry && <div className="ml-auto flex">
                         {!isDraft && <Button
-                          className="hover:bg-pilog-control"
+                          className="hover:bg-freight-control"
                           size="icon"
                           variant="ghost"
                           aria-label={`Download kasus ${label}`}

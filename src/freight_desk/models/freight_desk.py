@@ -1,5 +1,6 @@
 """Versioned input catalog. Factors transcribed from supplied CMN screenshots."""
-SCHEMA = "PILOG-FREIGHT.1"
+SCHEMA = "FREIGHT-DESK.1"
+SUPPORTED_SCHEMAS = (SCHEMA, "PILOG-FREIGHT.1")
 FORMULA = "FD.4"
 GAS_FORMULA = "FD.5"
 CAPACITY_POLICY = "CAP.2"

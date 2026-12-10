@@ -3,13 +3,13 @@ from datetime import date, timezone
 from decimal import Decimal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pilog_cfr_dss.calculations.capacity import (
+from freight_desk.calculations.capacity import (
     capacity_result, evidence_matches, optional_amount, optional_record, weight_and_draft_constraints,
 )
-from pilog_cfr_dss.calculations.port_time import DAY, advance, calendar_duration, seconds
-from pilog_cfr_dss.calculations.voyage_days import sea_days
-from pilog_cfr_dss.models.freight_desk import GRADES, TERMS
-from pilog_cfr_dss.validation.numbers import number, timestamp
+from freight_desk.calculations.port_time import DAY, advance, calendar_duration, seconds
+from freight_desk.calculations.voyage_days import sea_days
+from freight_desk.models.freight_desk import GRADES, TERMS
+from freight_desk.validation.numbers import number, timestamp
 
 ZERO = Decimal(0)
 TRANSFER_METHODS = ("mt_day", "mt_hour", "m3_hour", "fixed_days")

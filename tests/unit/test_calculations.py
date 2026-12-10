@@ -7,15 +7,15 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
-from pilog_cfr_dss.calculations.capacity import deadweight_headroom_mt
-from pilog_cfr_dss.calculations.costs import commission_usd, daily_cost_usd, total_cost_usd
-from pilog_cfr_dss.calculations.fuel import fuel_cost_usd, port_diesel_mt, sea_fuel_mt
-from pilog_cfr_dss.calculations.pricing import (
+from freight_desk.calculations.capacity import deadweight_headroom_mt
+from freight_desk.calculations.costs import commission_usd, daily_cost_usd, total_cost_usd
+from freight_desk.calculations.fuel import fuel_cost_usd, port_diesel_mt, sea_fuel_mt
+from freight_desk.calculations.pricing import (
     cfr_usd_mt, fob_usd_mt, freight_cost_per_mt, gross_freight_revenue_usd,
     net_freight_contribution_usd, required_freight_rate_usd_mt,
 )
-from pilog_cfr_dss.calculations.voyage_days import port_days, sea_days, total_days
-from pilog_cfr_dss.models.contracts import CostLine
+from freight_desk.calculations.voyage_days import port_days, sea_days, total_days
+from freight_desk.models.contracts import CostLine
 
 
 class CalculationTests(unittest.TestCase):

@@ -39,7 +39,7 @@ export function SpreadMatrix({ caseData, catalog, family }: { caseData: Case; ca
   }, [opened, caseData, origins, destinations, family, basis, overrides]);
   const options = portOptions([...catalog.ports, casePort(caseData, 'load'), casePort(caseData, 'discharge')]);
   return <section className="workspace-section"><details onToggle={event => setOpened(event.currentTarget.open)}><summary>Spread Matrix</summary>
-    <p className="mb-4 text-sm text-pilog-muted">{gas
+    <p className="mb-4 text-sm text-freight-muted">{gas
       ? "Isi transfer dan DA untuk tiap terminal tambahan. Selisih hanya tersedia untuk sel dengan pemeriksaan lengkap."
       : "Pelabuhan tambahan memakai kapasitas harian, biaya, dan laytime terms dari kasus ini. Isi batas draft tiap pelabuhan jika tersedia."}</p>
     <div className="mb-3 grid grid-cols-1 gap-3.5 min-[681px]:grid-cols-2">
@@ -81,7 +81,7 @@ export function SpreadMatrix({ caseData, catalog, family }: { caseData: Case; ca
           cell?.scenario?.status === 'COMPATIBILITY_FAIL' ? 'Terminal atau kapal tidak sesuai' : cell?.error ? 'Periksa input' : null;
         const provisional = cell?.scenario?.status === 'PROVISIONAL';
         return <td key={origin} title={cell?.error}>{failure ?? fmt(amount)}
-          {!failure && provisional && <small className="block text-pilog-muted">Estimasi awal</small>}
+          {!failure && provisional && <small className="block text-freight-muted">Estimasi awal</small>}
         </td>;
       })}</tr>)}</tbody></table></div>
       <Button variant="outline" size="sm" onClick={() => download(JSON.stringify(cells, null, 2), 'spread-matrix.json', 'application/json')}>

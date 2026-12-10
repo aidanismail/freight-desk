@@ -6,8 +6,8 @@ function BriefMarkdown({ text }: { text: string }) {
     remarkPlugins={[remarkGfm]}
     components={{
       table: ({ children }) => (
-        <div className="my-3 overflow-x-auto rounded-lg border border-pilog-line">
-          <table className="mb-0 [&_th]:bg-pilog-canvas [&_tr:nth-child(even)]:bg-pilog-canvas/45">{children}</table>
+        <div className="my-3 overflow-x-auto rounded-lg border border-freight-line">
+          <table className="mb-0 [&_th]:bg-freight-canvas [&_tr:nth-child(even)]:bg-freight-canvas/45">{children}</table>
         </div>
       )
     }}
@@ -25,7 +25,7 @@ export default function BriefContent({ brief, latestFearnpulse }: {
   const [body, sources] = brief.replace(/^# Commercial Brief[^\n]*\n+/, "").split("\n### Sumber dan waktu\n", 2);
   const checkedAt = latestFearnpulse ? Date.parse(latestFearnpulse) : NaN;
   return (
-    <div className="text-sm [&_h2]:mt-6 [&_h2]:mb-2 [&_h2]:text-base [&_h3]:mt-4 [&_h3]:mb-2 [&_p]:my-1.5 [&_p]:leading-relaxed [&_li]:leading-relaxed [&_p]:wrap-anywhere [&_li]:wrap-anywhere [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_a]:text-pilog-action [&_a]:underline">
+    <div className="text-sm [&_h2]:mt-6 [&_h2]:mb-2 [&_h2]:text-base [&_h3]:mt-4 [&_h3]:mb-2 [&_p]:my-1.5 [&_p]:leading-relaxed [&_li]:leading-relaxed [&_p]:wrap-anywhere [&_li]:wrap-anywhere [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_a]:text-freight-action [&_a]:underline">
       <details>
         <summary>Analisis komersial</summary>
         <BriefMarkdown text={body.replace(/\n## Pembanding pasar\n[\s\S]*?(?=\n## |$)/, "")

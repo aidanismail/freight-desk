@@ -40,7 +40,7 @@ export function Calendar({ value, defaults, change }: {
       </div>
       <details>
         <summary>Jam kerja mingguan</summary>
-        <p className="my-2 text-xs text-pilog-muted">Jam kerja menentukan kapan operasi berjalan. Gunakan koma untuk memisahkan tanggal tutup.</p>
+        <p className="my-2 text-xs text-freight-muted">Jam kerja menentukan kapan operasi berjalan. Gunakan koma untuk memisahkan tanggal tutup.</p>
         <label className="my-3 flex items-center gap-2">
           <Checkbox aria-label="Atur jam kerja per hari" checked={Boolean(windows)} onCheckedChange={(checked) => {
             const next = { ...value };
@@ -56,7 +56,7 @@ export function Calendar({ value, defaults, change }: {
             const ranges = windows[day] ?? [];
             const slot = nextInterval(ranges);
             return (
-              <div key={day} className="space-y-2 rounded-lg border border-pilog-line bg-white p-3">
+              <div key={day} className="space-y-2 rounded-lg border border-freight-line bg-white p-3">
                 <p className="font-medium">{name}</p>
                 {ranges.map(([start, end], index) => (
                   <div key={index} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-end gap-2">

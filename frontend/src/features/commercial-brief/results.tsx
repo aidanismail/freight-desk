@@ -81,31 +81,31 @@ function FreightCard({
   return (
     <article
       aria-label="Ringkasan Commercial Brief"
-      className="mt-4 overflow-hidden rounded-xl border border-pilog-line border-t-[3px] border-t-pilog-primary"
+      className="mt-4 overflow-hidden rounded-xl border border-freight-line border-t-[3px] border-t-freight-primary"
     >
-      <div className="grid gap-4 bg-pilog-notice/75 p-4 sm:px-5 md:grid-cols-[auto_minmax(0,1fr)] md:items-center md:gap-6">
+      <div className="grid gap-4 bg-freight-notice/75 p-4 sm:px-5 md:grid-cols-[auto_minmax(0,1fr)] md:items-center md:gap-6">
         <div>
-          <p className="text-sm font-medium text-pilog-muted">Indikasi freight</p>
+          <p className="text-sm font-medium text-freight-muted">Indikasi freight</p>
           {row.feasible && row.minimum_offer_usd_mt != null ? (
-            <p className="mt-1 text-3xl leading-tight font-bold tracking-tight text-pilog-action tabular-nums">
+            <p className="mt-1 text-3xl leading-tight font-bold tracking-tight text-freight-action tabular-nums">
               {fmt(row.minimum_offer_usd_mt)}{" "}
-              <span className="text-sm font-semibold tracking-normal text-pilog-muted">USD/MT</span>
+              <span className="text-sm font-semibold tracking-normal text-freight-muted">USD/MT</span>
             </p>
           ) : (
-            <p className="mt-1 text-sm font-semibold text-pilog-danger">Belum dapat dihitung</p>
+            <p className="mt-1 text-sm font-semibold text-freight-danger">Belum dapat dihitung</p>
           )}
         </div>
-        <div className="min-w-0 border-t border-pilog-line pt-3 md:border-t-0 md:border-l md:pt-0 md:pl-6">
+        <div className="min-w-0 border-t border-freight-line pt-3 md:border-t-0 md:border-l md:pt-0 md:pl-6">
           <h3 className="mb-1 wrap-anywhere text-base">{route}</h3>
-          <p className="text-sm text-pilog-muted">{commodity} · {fmt(data.distance_nm, 0)} NM</p>
-          {row.feasible && row.status === "PROVISIONAL" && <p className="mt-1 text-sm text-pilog-muted">Estimasi awal</p>}
+          <p className="text-sm text-freight-muted">{commodity} · {fmt(data.distance_nm, 0)} NM</p>
+          {row.feasible && row.status === "PROVISIONAL" && <p className="mt-1 text-sm text-freight-muted">Estimasi awal</p>}
           {!row.feasible && <p className="mt-2 text-sm font-medium">{action}</p>}
         </div>
       </div>
       <dl className="grid grid-cols-2 gap-x-4 gap-y-3 p-4 sm:p-5 lg:grid-cols-3">
         {details.map(([label, value]) => (
           <div key={label} className="min-w-0">
-            <dt className="text-xs text-pilog-muted">{label}</dt>
+            <dt className="text-xs text-freight-muted">{label}</dt>
             <dd className="mt-0.5 text-sm font-medium tabular-nums">{value}</dd>
           </div>
         ))}
@@ -113,15 +113,15 @@ function FreightCard({
       {row.feasible && maximum?.status === "CAPACITY_FAIL" && (
         <p className="px-4 pb-3 text-sm sm:px-5">
           <strong>Indikasi untuk {fmt(row.cargo_mt, 0)} MT.</strong>{" "}
-          <span className="text-pilog-danger">
+          <span className="text-freight-danger">
             Toleransi +{fmt(data.tolerance_percent, 0)}% ({fmt(maximum.cargo_mt, 0)} MT) melebihi kapasitas kapal.
           </span>
         </p>
       )}
       {row.feasible && (
-        <dl className="grid grid-cols-2 gap-x-4 gap-y-3 border-t border-pilog-line bg-pilog-canvas/65 px-4 py-3 sm:px-5 lg:grid-cols-3">
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-3 border-t border-freight-line bg-freight-canvas/65 px-4 py-3 sm:px-5 lg:grid-cols-3">
           <div>
-            <dt className="text-xs text-pilog-muted">Total biaya</dt>
+            <dt className="text-xs text-freight-muted">Total biaya</dt>
             <dd className="mt-0.5 text-sm font-semibold tabular-nums">
               USD {fmt(row.total_usd, 0)}
             </dd>
@@ -129,19 +129,19 @@ function FreightCard({
           {selling && (
             <>
               <div>
-                <dt className="text-xs text-pilog-muted">Tarif jual</dt>
+                <dt className="text-xs text-freight-muted">Tarif jual</dt>
                 <dd className="mt-0.5 text-sm font-semibold tabular-nums">
                   {fmt(data.selling_freight_usd_mt)} USD/MT
                 </dd>
               </div>
               <div>
-                <dt className="text-xs text-pilog-muted">Surplus / defisit</dt>
+                <dt className="text-xs text-freight-muted">Surplus / defisit</dt>
                 <dd
                   className={
                     "mt-0.5 text-sm font-semibold tabular-nums " +
                     (Number(selling.surplus_usd) < 0
-                      ? "text-pilog-negative"
-                      : "text-pilog-positive")
+                      ? "text-freight-negative"
+                      : "text-freight-positive")
                   }
                 >
                   USD {fmt(selling.surplus_usd)}
@@ -179,12 +179,12 @@ function FreightDetails({ rows, data, family }: { rows: Record<string, Row>; dat
     <details>
       <summary>Rincian biaya dan toleransi</summary>
       {nominal.feasible && breakdown.length > 0 && (
-        <dl className="my-3 grid grid-cols-2 gap-3 rounded-lg bg-pilog-canvas p-3 sm:grid-cols-4">
+        <dl className="my-3 grid grid-cols-2 gap-3 rounded-lg bg-freight-canvas p-3 sm:grid-cols-4">
           {breakdown.map(({ label, value, digits, detail }) => (
             <div key={label}>
-              <dt className="text-xs text-pilog-muted">{label}</dt>
+              <dt className="text-xs text-freight-muted">{label}</dt>
               <dd className="font-semibold tabular-nums">{fmt(value, digits)}
-                {detail && <span className="block text-xs font-normal text-pilog-muted">{detail}</span>}
+                {detail && <span className="block text-xs font-normal text-freight-muted">{detail}</span>}
               </dd>
             </div>
           ))}
@@ -221,7 +221,7 @@ function FreightDetails({ rows, data, family }: { rows: Record<string, Row>; dat
         </p>
       )}
       {nominal.feasible && usesDefaultPortCost && (
-        <p className="mb-3 text-sm text-pilog-muted">Biaya pelabuhan memakai nilai awal estimasi.</p>
+        <p className="mb-3 text-sm text-freight-muted">Biaya pelabuhan memakai nilai awal estimasi.</p>
       )}
       {ledger.length > 0 && <div className="overflow-x-auto">
         <table>
@@ -355,7 +355,7 @@ export function Results({
           latestFearnpulse={latestFearnpulse !== data.market_snapshot?.fetched_at ? latestFearnpulse : undefined}
         />
       ) : (
-        <p className="mt-3 text-sm text-pilog-muted">
+        <p className="mt-3 text-sm text-freight-muted">
           Hitung ulang untuk membuat Commercial Brief terbaru.
         </p>
       )}

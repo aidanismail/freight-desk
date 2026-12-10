@@ -105,7 +105,7 @@ export function Hire({
       <h2 className="font-black">Kapal dan Tarif Sewa</h2>
       <div className={cn(
         "mb-3 max-w-sm space-y-1.5",
-        fits && "[&_label]:text-lg [&_label]:font-bold [&_label]:text-pilog-primary"
+        fits && "[&_label]:text-lg [&_label]:font-bold [&_label]:text-freight-primary"
       )}>
         {forwardActive || forwardUnavailable
           ? <Input label={`${family} (USD/hari)`} disabled
@@ -114,11 +114,11 @@ export function Hire({
         {forwardActive ? <small className="block">
           FFA {forward.selected?.contract_period ?? forward.selected?.month} · {forward.selected?.provider} · {forward.selected?.series}
           {forward.proxy && " · Proxy Ultramax"}{forward.selected?.cached && " · Data tersimpan"}
-        </small> : forwardUnavailable ? <small className="block text-pilog-danger" role="status">
+        </small> : forwardUnavailable ? <small className="block text-freight-danger" role="status">
           {forward.status === "outside_horizon" ? `Laycan di luar batas ${forward.horizon_months ?? 3} bulan untuk FFA.` :
             "Quote FFA untuk periode laycan belum tersedia."}
         </small> : <small className="block">{freightxLink ? (
-          <a href={freightxLink} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-pilog-primary">
+          <a href={freightxLink} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-freight-primary">
             {sourceDescription(hirePath)}
           </a>
         ) : sourceDescription(hirePath)}</small>}
@@ -128,27 +128,27 @@ export function Hire({
             {" · "}{caseData.market_snapshot.gas_rates[family].source_observed_on}</small>
         )}
       </div>
-      {fits && <p className="mb-3 text-sm text-pilog-muted">
+      {fits && <p className="mb-3 text-sm text-freight-muted">
         Kapasitas muat estimasi {fmt(candidate?.limit_mt, 0)} MT
         {screen?.selection_basis === "nominal_only" && " · Muatan maksimum tidak muat"}
       </p>}
-      {candidate?.status === "CAPACITY_FAIL" && <p className="mb-3 text-sm text-pilog-danger" role="status">
+      {candidate?.status === "CAPACITY_FAIL" && <p className="mb-3 text-sm text-freight-danger" role="status">
         Muatan melebihi kapasitas {family}. Batas estimasi {fmt(candidate.limit_mt, 0)} MT.
       </p>}
-      {candidate?.status === "INPUT_ERROR" && <p className="mb-3 text-sm text-pilog-danger" role="status">
+      {candidate?.status === "INPUT_ERROR" && <p className="mb-3 text-sm text-freight-danger" role="status">
         {isGas ? `Lengkapi spesifikasi ${family} untuk menghitung batas muat.`
           : `Periksa spesifikasi ${family} dan batas draft pelabuhan.`}
       </p>}
-      {candidate?.status === "COMPATIBILITY_FAIL" && <p className="mb-3 text-sm text-pilog-danger" role="status">
+      {candidate?.status === "COMPATIBILITY_FAIL" && <p className="mb-3 text-sm text-freight-danger" role="status">
         Kapal atau terminal tidak sesuai untuk amonia.
       </p>}
       <details>
         <summary>Spesifikasi dan konsumsi bahan bakar</summary>
-        {usesActivityRates && <p className="mb-3 text-sm text-pilog-muted">Konsumsi pelabuhan mengikuti rincian pada paket kasus.</p>}
+        {usesActivityRates && <p className="mb-3 text-sm text-freight-muted">Konsumsi pelabuhan mengikuti rincian pada paket kasus.</p>}
         <div className="form-grid grid grid-cols-1 gap-3.5 min-[420px]:grid-cols-2 lg:grid-cols-3 [&>*]:min-w-0">
         {fields.map(([key, label]) => field(`profiles.${family}.${key}`, label, specRequired(key)))}
         </div>
-        {!isGas && <p className="mt-2 text-xs text-pilog-muted">
+        {!isGas && <p className="mt-2 text-xs text-freight-muted">
           Alokasi bunker adalah bahan bakar di kapal. Berat nonmuatan lainnya mencakup air tawar, perbekalan, dan ballast yang tersisa.
         </p>}
       </details>

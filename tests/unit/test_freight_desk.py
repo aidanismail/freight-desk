@@ -2,10 +2,10 @@ from copy import deepcopy
 from datetime import datetime, timezone
 from decimal import Decimal as D, localcontext
 import unittest
-from pilog_cfr_dss.calculations.capacity import bulk_capacity
-from pilog_cfr_dss.calculations.freight_desk import calculate, quantities
-from pilog_cfr_dss.calculations.port_time import port_duration, working_windows
-from pilog_cfr_dss.models.freight_desk import TERMS, SCHEMA, FORMULA, TERMS_VERSION
+from freight_desk.calculations.capacity import bulk_capacity
+from freight_desk.calculations.freight_desk import calculate, quantities
+from freight_desk.calculations.port_time import port_duration, working_windows
+from freight_desk.models.freight_desk import TERMS, SCHEMA, FORMULA, TERMS_VERSION
 import json
 
 

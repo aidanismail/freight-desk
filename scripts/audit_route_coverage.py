@@ -6,7 +6,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
-from pilog_cfr_dss.sources.route_distance import distance, port_catalog
+from freight_desk.sources.route_distance import distance, port_catalog
 
 
 def main():
