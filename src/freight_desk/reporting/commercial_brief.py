@@ -122,26 +122,8 @@ def commercial_brief(result, market=None):
         forward = forward_freight_curve(case, name, result["classes"][name]["nominal"])
         if not forward or not forward["points"]:
             continue
-        lines += ["", f"### Freight berdasarkan FFA · {name}", "",
-                  "| Bulan | Freight (USD/MT) | Hire FFA (USD/hari) | Kontrak | Sumber dan tanggal quote |",
-                  "|---|---:|---:|---|---|"]
-        active = (forward.get("selected") or {}).get("month") if forward["status"] == "applied" else None
-        for point in forward["points"]:
-            month = point["month"]
-            if point.get("usd_day") is None:
-                lines.append(f"| {month} | - | - | - | Belum tersedia |")
-                continue
-            bounds = point.get("range", {})
-            low, high = bounds.get("low", point), bounds.get("high", point)
-            freight = displayed_range(low, high, "freight_usd_mt", minimum=True)
-            hire = displayed_range(low, high, "usd_day")
-            contract = point.get("contract_period", month)
-            sources = [forward_source(low)]
-            if (upper := forward_source(high)) != sources[0]:
-                sources = [f"Low {sources[0]}", f"High {upper}"]
-            if month == active:
-                month += f" (dipakai {n(point['usd_day'])} USD/hari)"
-            lines.append(f"| {month} | {freight} | {hire} | {point['series']} {contract} | {' / '.join(sources)} |")
+        lines.extend(forward_table(forward, name, "Freight", "USD/MT", "freight_usd_mt"))
+        lines.extend(forward_table(forward, name, "Hire Rate", "USD/hari", "usd_day"))
     lines += ["", "## Kapasitas dan tindakan", ""]
     for name, scenarios in result["classes"].items():
         row = scenarios["nominal"]
@@ -246,6 +228,29 @@ def commercial_brief(result, market=None):
         lines.append(f"Pemeriksaan Baltic {price_time(verification['checked_at'])} · {status}.")
     lines.append("")
     return "\n".join(lines)
+
+
+def forward_table(forward, vessel, label, unit, field):
+    lines = ["", f"### {label} berdasarkan FFA · {vessel}", "",
+             f"| Bulan | {label} ({unit}) | Kontrak | Sumber dan tanggal quote |",
+             "|---|---:|---|---|"]
+    active = (forward.get("selected") or {}).get("month") if forward["status"] == "applied" else None
+    for point in forward["points"]:
+        month = point["month"]
+        if point.get("usd_day") is None:
+            lines.append(f"| {month} | - | - | Belum tersedia |")
+            continue
+        bounds = point.get("range", {})
+        low, high = bounds.get("low", point), bounds.get("high", point)
+        value = displayed_range(low, high, field, minimum=field == "freight_usd_mt")
+        contract = point.get("contract_period", month)
+        sources = [forward_source(low)]
+        if (upper := forward_source(high)) != sources[0]:
+            sources = [f"Low {sources[0]}", f"High {upper}"]
+        if month == active:
+            month += " (laycan)"
+        lines.append(f"| {month} | {value} | {point['series']} {contract} | {' / '.join(sources)} |")
+    return lines
 
 
 def displayed_range(low, high, field, *, minimum=False):
