@@ -1,4 +1,6 @@
 # Dependensi aplikasi dan CLI.
+-c requirements-constraints.txt
+
 fastapi==0.165.0
 uvicorn==0.54.0
 searoute==1.6.0
