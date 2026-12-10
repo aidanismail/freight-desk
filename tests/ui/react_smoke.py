@@ -600,23 +600,45 @@ with (
             calculate_forward = forward_page.get_by_role("button", name="Hitung Freight", exact=True)
             expect(calculate_forward).to_be_enabled(timeout=30000)
             calculate_forward.click()
-            curve = forward_page.get_by_role("region", name="Freight berdasarkan FFA")
-            chart = curve.get_by_role("img")
-            expect(chart).to_be_visible()
-            expect(chart.locator("polygon[class*='fill-emerald']")).to_have_count(2)
-            expect(chart.locator("polygon[class*='fill-rose']")).to_have_count(2)
-            expect(curve.get_by_role("row")).to_have_count(13)
-            expect(curve.get_by_role("columnheader", name="Freight (USD/MT)")).to_be_visible()
-            expect(curve.get_by_role("columnheader", name="Hire FFA (USD/hari)")).to_be_visible()
-            expect(curve.get_by_role("cell", name="18.000,00–18.500,00", exact=True)).to_be_visible()
-            expect(curve.get_by_text("Braemar belum tersedia.", exact=True)).to_be_visible()
-            expect(curve.get_by_text("Dipakai", exact=True)).to_have_count(0)
-            assert curve.bounding_box()["width"] > 650
-            assert chart.bounding_box()["height"] >= 280
-            assert curve.get_by_role("table").evaluate("(table) => table.parentElement.clientHeight >= table.offsetHeight")
+            freight_curve = forward_page.get_by_role("region", name="Freight berdasarkan FFA", exact=True)
+            hire_curve = forward_page.get_by_role("region", name="Hire Rate berdasarkan FFA", exact=True)
+            curves = ((freight_curve, "Freight", "USD/MT"), (hire_curve, "Hire Rate", "USD/hari"))
+            for curve, label, unit in curves:
+                chart = curve.get_by_role("img", name=f"{label} bulanan ({unit})", exact=True)
+                expect(chart).to_be_visible()
+                expect(chart.locator("polygon[class*='fill-emerald']")).to_have_count(2)
+                expect(chart.locator("polygon[class*='fill-rose']")).to_have_count(2)
+                expect(chart.locator("circle")).to_have_count(0)
+                expect(curve.get_by_text("Acuan", exact=True)).to_have_count(0)
+                expect(curve.get_by_role("row")).to_have_count(13)
+                expect(curve.get_by_role("columnheader")).to_have_text(["Bulan", f"{label} ({unit})", "Sumber batas"])
+                assert chart.bounding_box()["height"] >= 220
+                assert curve.get_by_role("table").evaluate("(table) => table.parentElement.clientHeight >= table.offsetHeight")
+                assert curve.get_by_role("table").evaluate("(table) => table.parentElement.scrollWidth <= table.parentElement.clientWidth")
+                assert curve.locator("tr[aria-current=true]").count() == 0
+            desktop_freight = freight_curve.bounding_box()
+            desktop_hire = hire_curve.bounding_box()
+            assert abs(desktop_freight["y"] - desktop_hire["y"]) < 1
+            assert desktop_freight["x"] + desktop_freight["width"] < desktop_hire["x"]
+            assert abs(desktop_freight["width"] - desktop_hire["width"]) < 1
+            hire_range = "18.000,00–18.500,00"
+            expect(hire_curve.get_by_role("cell", name=hire_range, exact=True)).to_be_visible()
+            expect(freight_curve.get_by_role("cell", name=hire_range, exact=True)).to_have_count(0)
+            expect(forward_page.get_by_text("Braemar belum tersedia.", exact=True)).to_be_visible()
+            assert forward_page.evaluate("""async () => {
+                await document.fonts.ready;
+                return [...document.fonts].some(face =>
+                    face.family.includes('Plus Jakarta Sans Variable') && face.status === 'loaded');
+            }""")
             forward_page.set_viewport_size({"width": 390, "height": 844})
-            expect(chart).to_have_attribute("viewBox", re.compile(r" 220$"))
-            assert curve.bounding_box()["width"] <= 390
+            for curve, _, _ in curves:
+                expect(curve.get_by_role("img")).to_have_attribute("viewBox", re.compile(r" 220$"))
+                assert curve.bounding_box()["width"] <= 390
+            mobile_freight = freight_curve.bounding_box()
+            mobile_hire = hire_curve.bounding_box()
+            assert abs(mobile_freight["x"] - mobile_hire["x"]) < 1
+            assert mobile_freight["y"] + mobile_freight["height"] < mobile_hire["y"]
+            assert forward_page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
             forward_page.set_viewport_size({"width": 1280, "height": 960})
             laycan = add_months(datetime.now(ZoneInfo("Asia/Jakarta")).date(), 2).isoformat()
             forward_page.get_by_label("Tanggal awal laycan (opsional)", exact=True).fill(laycan)
@@ -628,14 +650,20 @@ with (
                 calculate_forward.click()
             evaluation = calculated.value.json()
             nominal = evaluation["result"]["classes"]["Handysize"]["nominal"]["minimum_offer_usd_mt"]
-            expect(curve.get_by_role("row").filter(has_text="Dipakai")).to_contain_text(nominal.replace(".", ","))
+            selected = evaluation["forward"]["points"][1]["range"]
+            formatter = "{:,.2f}".format
+            freight_range = "–".join(formatter(Decimal(selected[side]["freight_usd_mt"])).replace(".", ",")
+                                     for side in ("low", "high"))
+            expect(freight_curve.locator("tr[aria-current=true]")).to_contain_text(freight_range)
+            expect(hire_curve.locator("tr[aria-current=true]")).to_contain_text(hire_range)
             with forward_page.expect_response("**/api/v1/cases/refresh-market") as refreshed:
                 forward_page.reload()
             assert refreshed.value.ok
             forward = refreshed.value.json()["forward"]["Handysize"]
             assert forward["selected"]["usd_day"] == "18250"
             assert forward["points"][1]["freight_usd_mt"] == nominal
-            expect(curve.get_by_text("Dipakai", exact=True)).to_be_visible()
+            expect(freight_curve.locator("tr[aria-current=true]")).to_be_visible()
+            expect(hire_curve.locator("tr[aria-current=true]")).to_be_visible()
             assert not errors, errors
             browser.close()
         print("PASS: React + FastAPI case import/export, FreightX, FFA curve, brief, matrix and responsive layout.")

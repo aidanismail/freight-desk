@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: Inter, "Segoe UI", sans-serif;
+  --font-sans: "Plus Jakarta Sans Variable", "Segoe UI", sans-serif;
   --color-freight-ink: #182a3c;
   --color-freight-canvas: #f4f7fb;
   --color-freight-line: #d7e0eb;

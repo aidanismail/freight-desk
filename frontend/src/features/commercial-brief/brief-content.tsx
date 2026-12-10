@@ -29,7 +29,7 @@ export default function BriefContent({ brief, latestFearnpulse }: {
       <details>
         <summary>Analisis komersial</summary>
         <BriefMarkdown text={body.replace(/\n## Pembanding pasar\n[\s\S]*?(?=\n## |$)/, "")
-          .replace(/\n### (?:Kurva FFA|Freight berdasarkan FFA)[^\n]*\n[\s\S]*?(?=\n#{2,3} |$)/g, "")} />
+          .replace(/\n### (?:Kurva FFA|Freight berdasarkan FFA|Hire Rate berdasarkan FFA)[^\n]*\n[\s\S]*?(?=\n#{2,3} |$)/g, "")} />
       </details>
       {sources && <details>
         <summary>Sumber dan waktu</summary>

@@ -392,7 +392,9 @@ class FreightApiTests(TestCase):
         spot = self.client.post("/api/v1/evaluate", json=payload).json()
         self.assertEqual(spot["forward"]["status"], "spot")
         self.assertIn("Freight berdasarkan FFA", spot["brief"])
-        self.assertIn("| Bulan | Freight (USD/MT) | Hire FFA (USD/hari) |", spot["brief"])
+        freight_table, hire_table = spot["brief"].split("### Hire Rate berdasarkan FFA")
+        self.assertIn("| Bulan | Freight (USD/MT) | Kontrak |", freight_table)
+        self.assertIn("| Bulan | Hire Rate (USD/hari) | Kontrak |", hire_table)
         points = spot["forward"]["points"]
         self.assertEqual([point["month"] for point in points], ["2027-01", "2027-02", "2027-03"])
         nominal = spot["result"]["classes"]["Supramax"]["nominal"]
@@ -406,7 +408,8 @@ class FreightApiTests(TestCase):
                 self.assertEqual(Decimal(point["freight_usd_mt"]), expected)
                 displayed_freight = format(expected, ".2f").replace(".", ",")
                 displayed_hire = f"{expected_hire:,}".replace(",", ".") + ",00"
-                self.assertIn(f"| {point['month']} | {displayed_freight} | {displayed_hire} |", spot["brief"])
+                self.assertIn(f"| {point['month']} | {displayed_freight} | S10TC", freight_table)
+                self.assertIn(f"| {point['month']} | {displayed_hire} | S10TC", hire_table)
         payload["edits"] = {"laycan_on": "2027-03-07"}
         response = self.client.post("/api/v1/evaluate", json=payload)
         self.assertEqual(response.status_code, 200, response.text)
