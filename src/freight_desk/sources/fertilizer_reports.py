@@ -7,8 +7,8 @@ from pathlib import Path
 import json
 import re
 import pypdfium2 as pdfium
-from pilog_cfr_dss.models.freight_desk import AMMONIA, COMMODITIES
-from pilog_cfr_dss.validation.numbers import number
+from freight_desk.models.freight_desk import AMMONIA, COMMODITIES
+from freight_desk.validation.numbers import number
 
 PARSER_VERSION = "NITROGEN.1"
 NUMBER = r"\d+(?:\.\d+)?"

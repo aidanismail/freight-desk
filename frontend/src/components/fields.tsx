@@ -8,7 +8,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { Select as Menu, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 
 function RequiredMark() {
-  return <span aria-hidden="true" className="ml-1 text-pilog-danger before:content-['*']" />;
+  return <span aria-hidden="true" className="ml-1 text-freight-danger before:content-['*']" />;
 }
 
 export function Input({ label, value, change, type = "text", optional, required, disabled, placeholder, description, exactPrecision }: {
@@ -36,7 +36,7 @@ export function Input({ label, value, change, type = "text", optional, required,
   return (
     <div className="form-field grid min-w-0 content-start gap-1.5">
       <label htmlFor={id}>
-        {label}{required && <RequiredMark />}{optional && <span className="font-normal text-pilog-muted"> (opsional)</span>}
+        {label}{required && <RequiredMark />}{optional && <span className="font-normal text-freight-muted"> (opsional)</span>}
       </label>
       <div className="grid min-w-0 content-start gap-1.5">
         <TextInput
@@ -65,7 +65,7 @@ export function Input({ label, value, change, type = "text", optional, required,
             change(parseNumberInput(text, groupedInteger, decimals));
           }}
         />
-        {description && <p id={`${id}-description`} className="text-xs text-pilog-muted">{description}</p>}
+        {description && <p id={`${id}-description`} className="text-xs text-freight-muted">{description}</p>}
       </div>
     </div>
   );
@@ -130,14 +130,14 @@ export function SearchPicker({ label, options, placeholder, search, empty, requi
         <PopoverTrigger asChild>
           <Button id={id} variant="outline" className="h-10 w-full min-w-0 justify-between px-3 text-left font-normal">
             <span className="truncate">{caption}</span>
-            <ChevronsUpDown aria-hidden className="text-pilog-muted" />
+            <ChevronsUpDown aria-hidden className="text-freight-muted" />
           </Button>
         </PopoverTrigger>
         <PopoverContent aria-label={label} className="w-(--radix-popover-trigger-width) max-w-[calc(100vw-2rem)]">
           <Command label={`Cari ${label.toLowerCase()}`}>
             <CommandInput placeholder={search} />
             <CommandList>
-              <CommandEmpty className="px-3 py-4 text-center text-pilog-muted">{empty}</CommandEmpty>
+              <CommandEmpty className="px-3 py-4 text-center text-freight-muted">{empty}</CommandEmpty>
               {Object.entries(options).map(([key, name]) => (
                 <CommandItem key={key} value={key} keywords={[name]} onSelect={() => {
                   if ("values" in selection) {
@@ -148,7 +148,7 @@ export function SearchPicker({ label, options, placeholder, search, empty, requi
                   }
                 }}>
                   <span>{name}</span>
-                  {selected.includes(key) && <Check className="size-4 shrink-0 text-pilog-primary" aria-label="Dipilih" />}
+                  {selected.includes(key) && <Check className="size-4 shrink-0 text-freight-primary" aria-label="Dipilih" />}
                 </CommandItem>
               ))}
             </CommandList>
@@ -158,7 +158,7 @@ export function SearchPicker({ label, options, placeholder, search, empty, requi
       {"values" in selection && selected.length > 0 && (
         <ul className="flex flex-wrap gap-1.5" aria-label={`${label} terpilih`}>
           {selected.map((key) => (
-            <li key={key} className="flex max-w-full items-center gap-1 rounded-md border border-pilog-line bg-pilog-canvas py-0.5 pr-0.5 pl-2 text-xs">
+            <li key={key} className="flex max-w-full items-center gap-1 rounded-md border border-freight-line bg-freight-canvas py-0.5 pr-0.5 pl-2 text-xs">
               <span className="truncate">{options[key] ?? key}</span>
               <Button variant="ghost" size="icon" className="size-6 [&_svg]:size-3" aria-label={`Hapus ${options[key] ?? key}`} onClick={() => selection.update(selected.filter((item) => item !== key))}>
                 <X aria-hidden />

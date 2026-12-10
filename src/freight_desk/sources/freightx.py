@@ -9,7 +9,7 @@ from uuid import uuid4
 
 import requests
 
-from pilog_cfr_dss.sources.ffa import parse_freightx_forward
+from freight_desk.sources.ffa import parse_freightx_forward
 
 
 REPORT_URL = "https://freightx.gr/reports/"
@@ -173,7 +173,7 @@ def latest_report(root):
 
 def fetch_report():
     with requests.get(REPORT_URL, timeout=(4, 8), stream=True,
-                      headers={"User-Agent": "PILOG Freight Desk/1.0", "Cache-Control": "no-cache"}) as response:
+                      headers={"User-Agent": "Freight Desk/1.0", "Cache-Control": "no-cache"}) as response:
         response.raise_for_status()
         if "text/html" not in response.headers.get("Content-Type", ""):
             raise ValueError("Format laporan FreightX berubah.")

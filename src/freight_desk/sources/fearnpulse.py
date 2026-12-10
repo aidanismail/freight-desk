@@ -11,7 +11,7 @@ from pathlib import Path
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
-from pilog_cfr_dss.validation.numbers import number, timestamp
+from freight_desk.validation.numbers import number, timestamp
 
 GRAPHQL = "https://hasura.fearnpulse.com/v1/graphql"
 REPORT_QUERY = """query GetReportsToDateByLimit($dateTo: timestamptz, $report_name: String, $limit: Int) {
@@ -130,7 +130,7 @@ def normalize_payloads(raw: dict[str, str], fetched_at: str, *, include_bunkers:
 
 def _request(url, payload=None):
     content = None if payload is None else json.dumps(payload).encode("utf-8")
-    request = Request(url, data=content, headers={"User-Agent": "Mozilla/5.0 PILOG-CFR-DSS/1.0",
+    request = Request(url, data=content, headers={"User-Agent": "Mozilla/5.0 FreightDesk/1.0",
         "Accept": "application/json", "Content-Type": "application/json", "Referer": "https://fearnpulse.com/",
         "Cache-Control": "no-cache"})
     # One bounded retry; failure never becomes a made-up quote or a zero.

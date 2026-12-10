@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 
 from playwright.sync_api import expect, sync_playwright
 
-from pilog_cfr_dss.calculations.forward_hire import add_months
+from freight_desk.calculations.forward_hire import add_months
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -40,9 +40,9 @@ from datetime import datetime, timezone
 from unittest.mock import patch
 import uvicorn
 sys.path.insert(0, 'src')
-from pilog_cfr_dss.api.main import create_app
-from pilog_cfr_dss.calculations.forward_hire import add_months
-from pilog_cfr_dss.sources.shipandbunker import market_url
+from freight_desk.api.main import create_app
+from freight_desk.calculations.forward_hire import add_months
+from freight_desk.sources.shipandbunker import market_url
 from zoneinfo import ZoneInfo
 def bunker(market):
     prices = {
@@ -62,7 +62,7 @@ freightx["ffa_curve"] = {
     "observed_on": today.isoformat(), "fetched_at": datetime.now(timezone.utc).isoformat(),
     "series": {"HS7TC": monthly, "S10TC": monthly},
 }
-with patch('pilog_cfr_dss.api.main.refresh_report', return_value=freightx), patch('pilog_cfr_dss.api.main.refresh_ifchor', return_value=None), patch('pilog_cfr_dss.api.main.fetch_braemar', return_value=None), patch('pilog_cfr_dss.api.main.latest_report', return_value=freightx), patch('pilog_cfr_dss.application.freight_desk.latest_report', return_value=freightx), patch('pilog_cfr_dss.api.main.fetch_snapshot', side_effect=OSError), patch('pilog_cfr_dss.api.main.verify_benchmarks', side_effect=OSError), patch('pilog_cfr_dss.api.main.fetch_prices', side_effect=bunker), patch('pilog_cfr_dss.api.main.read_prices', return_value=None), patch('pilog_cfr_dss.api.main.save_prices'):
+with patch('freight_desk.api.main.refresh_report', return_value=freightx), patch('freight_desk.api.main.refresh_ifchor', return_value=None), patch('freight_desk.api.main.fetch_braemar', return_value=None), patch('freight_desk.api.main.latest_report', return_value=freightx), patch('freight_desk.application.freight_desk.latest_report', return_value=freightx), patch('freight_desk.api.main.fetch_snapshot', side_effect=OSError), patch('freight_desk.api.main.verify_benchmarks', side_effect=OSError), patch('freight_desk.api.main.fetch_prices', side_effect=bunker), patch('freight_desk.api.main.read_prices', return_value=None), patch('freight_desk.api.main.save_prices'):
     uvicorn.run(create_app(), host='127.0.0.1', port=int(sys.argv[1]))
 """
     server = subprocess.Popen([sys.executable, "-B", "-c", code, str(port)], cwd=ROOT)
@@ -84,6 +84,8 @@ with patch('pilog_cfr_dss.api.main.refresh_report', return_value=freightx), patc
             errors = []
             page.on("pageerror", lambda error: errors.append(str(error)))
             page.goto(base_url)
+            expect(page).to_have_title("Freight Desk")
+            expect(page.get_by_role("heading", name="Freight Desk", exact=True)).to_be_visible()
             calculate = page.get_by_role("button", name="Hitung Freight", exact=True)
             expect(calculate).to_be_enabled(timeout=30000)
             history = page.get_by_role("complementary", name="Riwayat kasus")
@@ -370,6 +372,14 @@ with patch('pilog_cfr_dss.api.main.refresh_report', return_value=freightx), patc
             cargo.fill("32500")
             cargo.press("Tab")
             expect(cargo).to_have_value("32.500")
+            saved_id = saved_url.rsplit("/", 1)[-1]
+            page.evaluate("""id => {
+                const key = 'freight-desk.history.v1.' + id;
+                const saved = localStorage.getItem(key);
+                if (!saved) throw new Error('Expected case in Freight Desk history');
+                localStorage.setItem('pilog.freight-history.v1.' + id, saved);
+                localStorage.removeItem(key);
+            }""", saved_id)
             with page.expect_response("**/api/v1/cases/refresh-market") as refreshed:
                 page.reload()
             assert refreshed.value.ok
@@ -396,6 +406,7 @@ with patch('pilog_cfr_dss.api.main.refresh_report', return_value=freightx), patc
             page.once("dialog", lambda dialog: dialog.accept())
             history.get_by_role("button", name="Hapus riwayat Bontang → Hai Phong").click()
             expect(history.get_by_role("listitem")).to_have_count(2)
+            assert page.evaluate("id => localStorage.getItem('pilog.freight-history.v1.' + id)", saved_id) is None
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
             ammonia_page = browser.new_page(viewport={"width": 1280, "height": 960})
             ammonia_page.on("pageerror", lambda error: errors.append(str(error)))

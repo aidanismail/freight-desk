@@ -6,19 +6,19 @@ from hashlib import sha256
 import json
 from pathlib import Path
 from uuid import uuid4
-from pilog_cfr_dss.models.freight_desk import (
-    AMMONIA, AMMONIA_VOYAGE_SCOPE, CLASS_HIRE_FORMULAS, COMMODITIES, DRY_VESSELS, FORMULA, SCHEMA, TERMS, TERMS_VERSION,
+from freight_desk.models.freight_desk import (
+    AMMONIA, AMMONIA_VOYAGE_SCOPE, CLASS_HIRE_FORMULAS, COMMODITIES, DRY_VESSELS, FORMULA, SCHEMA, SUPPORTED_SCHEMAS, TERMS, TERMS_VERSION,
     CAPACITY_POLICY, FULL_TOLERANCE_SELECTION, GAS_DENSITY_MT_M3, GAS_FILL_FRACTION, GAS_FORMULA, is_current_gas,
 )
-from pilog_cfr_dss.calculations.freight_desk import calculate, freight_delta, validate_case_structure
-from pilog_cfr_dss.calculations.capacity import draft_capacity_scope
-from pilog_cfr_dss.sources.baltic_profiles import read_snapshot
-from pilog_cfr_dss.sources.route_distance import distance
-from pilog_cfr_dss.sources.fertilizer_reports import read_assessments
-from pilog_cfr_dss.decisions.freight_desk import recommend
-from pilog_cfr_dss.validation.numbers import number, unique_object
-from pilog_cfr_dss.sources.freightx import benchmark_quote, latest_report, select_benchmark, snapshot_order
-from pilog_cfr_dss.sources.shipandbunker import GRADES
+from freight_desk.calculations.freight_desk import calculate, freight_delta, validate_case_structure
+from freight_desk.calculations.capacity import draft_capacity_scope
+from freight_desk.sources.baltic_profiles import read_snapshot
+from freight_desk.sources.route_distance import distance
+from freight_desk.sources.fertilizer_reports import read_assessments
+from freight_desk.decisions.freight_desk import recommend
+from freight_desk.validation.numbers import number, unique_object
+from freight_desk.sources.freightx import benchmark_quote, latest_report, select_benchmark, snapshot_order
+from freight_desk.sources.shipandbunker import GRADES
 
 
 def serializable(value):
@@ -315,7 +315,7 @@ def fill_ammonia_planning_defaults(case, root):
 
 
 def gas_settings():
-    return {"density_mt_m3": GAS_DENSITY_MT_M3, "density_source": "PILOG, basis densitas estimasi",
+    return {"density_mt_m3": GAS_DENSITY_MT_M3, "density_source": "Asumsi densitas perencanaan",
             "density_condition": None, "voyage_scope": AMMONIA_VOYAGE_SCOPE,
             "payable_basis": "loaded", "payable_mt": None, "delivered_mt": None,
             "bunker_stage": "before_laden",
@@ -491,7 +491,7 @@ def default_case(root: Path, market: dict, bunker_market=None):
         port_defaults[side] = dry_terminal({"name": vf[name_key], "country": ""}, vf[rate_key],
                                            vf["waiting_days"] if side == "load" else "0")
     # Countries are read from the supplied port catalog, never inferred by route.
-    from pilog_cfr_dss.sources.route_distance import port_catalog
+    from freight_desk.sources.route_distance import port_catalog
     catalog = port_catalog(root)
     for port in port_defaults.values():
         matches = [country for name, country in catalog if name.casefold() == port["name"].casefold()]
@@ -619,7 +619,7 @@ def select_terms(case, side, code):
 
 
 def export_case(case):
-    return json.dumps({"format": SCHEMA, "sha256": digest(case), "case": serializable(case)},
+    return json.dumps({"format": case["schema"], "sha256": digest(case), "case": serializable(case)},
                       ensure_ascii=False, allow_nan=False, indent=2).encode("utf-8")
 
 
@@ -634,11 +634,14 @@ def import_case(raw):
         raise ValueError("CASE_PACKAGE_TOO_LARGE")
     data = json.loads(raw, object_pairs_hook=unique_object,
                       parse_constant=lambda x: (_ for _ in ()).throw(ValueError("INVALID_JSON_NUMBER")))
-    if not isinstance(data, dict) or data.get("format") != SCHEMA or not isinstance(data.get("case"), dict):
+    if (not isinstance(data, dict) or data.get("format") not in SUPPORTED_SCHEMAS
+            or not isinstance(data.get("case"), dict)):
         raise ValueError("Paket lama tidak didukung. Buat kasus Freight Desk baru; data lama tidak diubah otomatis.")
     case = data["case"]
     if digest(case) != data.get("sha256"):
         raise ValueError("CASE_PACKAGE_HASH_MISMATCH")
+    if case.get("schema") != data["format"]:
+        raise ValueError("CASE_PACKAGE_SCHEMA_MISMATCH")
     case.pop("risk_assessment", None)
     if "case_name" in case:
         case_name(case["case_name"])

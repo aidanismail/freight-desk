@@ -6,13 +6,13 @@ from unittest.mock import call, patch
 
 from fastapi.testclient import TestClient
 
-from pilog_cfr_dss.api.main import create_app, normalize_inputs
-from pilog_cfr_dss.application.freight_desk import default_case, export_case, gas_profiles, import_case
-from pilog_cfr_dss.calculations.freight_desk import _scenario
-from pilog_cfr_dss.sources.freightx import REPORT_URL, parse_report, refresh_report
+from freight_desk.api.main import create_app, normalize_inputs
+from freight_desk.application.freight_desk import default_case, export_case, gas_profiles, import_case
+from freight_desk.calculations.freight_desk import _scenario
+from freight_desk.sources.freightx import REPORT_URL, parse_report, refresh_report
 from datetime import datetime, timezone
-from pilog_cfr_dss.sources.route_distance import port_catalog
-from pilog_cfr_dss.sources.shipandbunker import MARKETS, market_url, route_market
+from freight_desk.sources.route_distance import port_catalog
+from freight_desk.sources.shipandbunker import MARKETS, market_url, route_market
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -23,12 +23,12 @@ PACKAGED_FREIGHTX = ROOT / "data/market_snapshots/freightx/tc-rates_2026-12-01.j
 class FreightApiTests(TestCase):
     def setUp(self):
         self.client = TestClient(create_app())
-        self.enterContext(patch("pilog_cfr_dss.api.main.refresh_ifchor", return_value=None))
-        self.enterContext(patch("pilog_cfr_dss.api.main.fetch_braemar", return_value=None))
+        self.enterContext(patch("freight_desk.api.main.refresh_ifchor", return_value=None))
+        self.enterContext(patch("freight_desk.api.main.fetch_braemar", return_value=None))
         self.freightx = json.loads(PACKAGED_FREIGHTX.read_text(encoding="utf-8"))
-        self.enterContext(patch("pilog_cfr_dss.api.main.latest_report", return_value=self.freightx))
-        self.enterContext(patch("pilog_cfr_dss.application.freight_desk.latest_report", return_value=self.freightx))
-        self.enterContext(patch("pilog_cfr_dss.api.main.refresh_report", return_value=self.freightx))
+        self.enterContext(patch("freight_desk.api.main.latest_report", return_value=self.freightx))
+        self.enterContext(patch("freight_desk.application.freight_desk.latest_report", return_value=self.freightx))
+        self.enterContext(patch("freight_desk.api.main.refresh_report", return_value=self.freightx))
 
     def opened(self):
         response = self.client.post("/api/v1/cases/import", content=FIXTURE.read_bytes())
@@ -91,7 +91,7 @@ class FreightApiTests(TestCase):
         case = self.market_case()
         for cargo, expected in ((30000, "Handysize"), (35000, "Supramax"), (45000, "Supramax"),
                                 (55000, "Ultramax"), (60000, None), (70000, None)):
-            with self.subTest(cargo=cargo), patch("pilog_cfr_dss.calculations.freight_desk._scenario", wraps=_scenario) as scenario:
+            with self.subTest(cargo=cargo), patch("freight_desk.calculations.freight_desk._scenario", wraps=_scenario) as scenario:
                 response = self.client.post("/api/v1/evaluate", json={"case": case, "edits": {"cargo_mt": str(cargo)}})
                 if expected is None:
                     self.assertEqual(response.status_code, 422, response.text)
@@ -117,7 +117,7 @@ class FreightApiTests(TestCase):
             ({"cargo_mt": "30000", "stowage_factor_m3_mt": "2"}, "Supramax", "PROVISIONAL"),
             ({"cargo_mt": "70000"}, "Ultramax", "CAPACITY_FAIL"),
         ]
-        with patch("pilog_cfr_dss.calculations.freight_desk._scenario", wraps=_scenario) as scenario:
+        with patch("freight_desk.calculations.freight_desk._scenario", wraps=_scenario) as scenario:
             for edits, family, status in scenarios:
                 with self.subTest(edits=edits):
                     response = self.client.post("/api/v1/cases/vessel-screen", json={"case": case, "edits": edits})
@@ -149,7 +149,7 @@ class FreightApiTests(TestCase):
             **edits, "stowage_factor_m3_mt": "1.34",
         }})
         self.assertEqual(tightened.status_code, 422, tightened.text)
-        with patch("pilog_cfr_dss.calculations.freight_desk._scenario", wraps=_scenario) as scenario:
+        with patch("freight_desk.calculations.freight_desk._scenario", wraps=_scenario) as scenario:
             for family in ("Handysize", "Supramax"):
                 rejected = self.client.post("/api/v1/evaluate", json={"case": case, "edits": edits, "vessel_class": family})
                 self.assertEqual(rejected.status_code, 422, rejected.text)
@@ -274,7 +274,7 @@ class FreightApiTests(TestCase):
         self.assertEqual(Decimal(screen["limit_mt"]), 61000)
 
     def test_new_indonesian_ports_are_available_at_both_ends(self):
-        from pilog_cfr_dss.sources.route_distance import distance, port_catalog
+        from freight_desk.sources.route_distance import distance, port_catalog
 
         names = ("Bahudopi", "Morowali", "Belawan", "Panjang", "Teluk Bayur", "Semarang", "Balikpapan",
                  "Samarinda", "Banjarmasin", "Kumai", "Pontianak", "Kendawangan", "Tarakan", "Berau (Tanjung Redeb)")
@@ -319,7 +319,7 @@ class FreightApiTests(TestCase):
     def test_route_change_and_matrix(self):
         case = self.opened()
         load, discharge = ["Kerteh", "Malaysia"], ["Hai Phong", "Vietnam"]
-        with patch("pilog_cfr_dss.api.main.bunker_snapshot", return_value=self.bunker("Singapore")):
+        with patch("freight_desk.api.main.bunker_snapshot", return_value=self.bunker("Singapore")):
             changed = self.client.post("/api/v1/cases/route", json={"case": case, "load": load, "discharge": discharge})
         self.assertEqual(changed.status_code, 200, changed.text)
         routed = changed.json()["case"]
@@ -341,7 +341,7 @@ class FreightApiTests(TestCase):
             (("Lhokseumawe", "Indonesia"), ("Bontang", "Indonesia"), 1600, 1750, "Searoute"),
             (("Surabaya", "Indonesia"), ("Makassar", "Indonesia"), Decimal("442.42"), Decimal("442.42"), "BMKG"),
         )
-        with patch("pilog_cfr_dss.api.main.bunker_snapshot", return_value=self.bunker("Singapore")):
+        with patch("freight_desk.api.main.bunker_snapshot", return_value=self.bunker("Singapore")):
             for first, second, minimum, maximum, provider in routes:
                 for load, discharge in ((first, second), (second, first)):
                     with self.subTest(load=load, discharge=discharge):
@@ -467,13 +467,13 @@ class FreightApiTests(TestCase):
 
         forward = extended_market()
         freightx = {**self.freightx, "ffa_curve": forward["freightx"]}
-        with patch("pilog_cfr_dss.api.main.datetime", wraps=datetime) as clock, patch(
-                "pilog_cfr_dss.api.main.bunker_snapshot", return_value=self.bunker("Singapore")), patch(
-                "pilog_cfr_dss.api.main.fearnpulse_snapshot", return_value=(None, True)), patch(
-                "pilog_cfr_dss.api.main.baltic_status", return_value={"status": "verified"}), patch(
-                "pilog_cfr_dss.api.main.refresh_report", side_effect=[freightx, self.freightx]) as fx, patch(
-                "pilog_cfr_dss.api.main.refresh_ifchor", side_effect=[forward["ifchor"], None]) as ifchor, patch(
-                "pilog_cfr_dss.api.main.fetch_braemar", side_effect=[forward["braemar"], None]) as braemar:
+        with patch("freight_desk.api.main.datetime", wraps=datetime) as clock, patch(
+                "freight_desk.api.main.bunker_snapshot", return_value=self.bunker("Singapore")), patch(
+                "freight_desk.api.main.fearnpulse_snapshot", return_value=(None, True)), patch(
+                "freight_desk.api.main.baltic_status", return_value={"status": "verified"}), patch(
+                "freight_desk.api.main.refresh_report", side_effect=[freightx, self.freightx]) as fx, patch(
+                "freight_desk.api.main.refresh_ifchor", side_effect=[forward["ifchor"], None]) as ifchor, patch(
+                "freight_desk.api.main.fetch_braemar", side_effect=[forward["braemar"], None]) as braemar:
             clock.now.return_value = NOW
             case = {**self.market_case(), "laycan_on": "2027-02-07"}
             for cached in (False, True):
@@ -492,9 +492,9 @@ class FreightApiTests(TestCase):
     def test_route_reprices_bunker_and_hire_and_preserves_manual_inputs(self):
         barranquilla = ["Barranquilla", "Colombia"]
         jorf = ["Jorf Lasfar", "Morocco"]
-        with patch("pilog_cfr_dss.api.main.fetch_prices", side_effect=self.bunker) as fetch, patch(
-                "pilog_cfr_dss.api.main.read_prices", return_value=None), patch(
-                "pilog_cfr_dss.api.main.save_prices"):
+        with patch("freight_desk.api.main.fetch_prices", side_effect=self.bunker) as fetch, patch(
+                "freight_desk.api.main.read_prices", return_value=None), patch(
+                "freight_desk.api.main.save_prices"):
             response = self.client.post("/api/v1/cases/route", json={
                 "case": self.market_case(), "load": barranquilla, "discharge": jorf,
             })
@@ -522,8 +522,8 @@ class FreightApiTests(TestCase):
         self.assertEqual(case["sources"]["profiles.Supramax.hire_usd_day"]["scope"], "class_proxy")
 
     def test_route_fetch_failure_does_not_use_prior_market_prices(self):
-        with patch("pilog_cfr_dss.api.main.fetch_prices", side_effect=OSError), patch(
-                "pilog_cfr_dss.api.main.read_prices", return_value=None) as read:
+        with patch("freight_desk.api.main.fetch_prices", side_effect=OSError), patch(
+                "freight_desk.api.main.read_prices", return_value=None) as read:
             response = self.client.post("/api/v1/cases/route", json={
                 "case": self.market_case(), "load": ["Barranquilla", "Colombia"], "discharge": ["Jorf Lasfar", "Morocco"],
             })
@@ -536,7 +536,7 @@ class FreightApiTests(TestCase):
 
     def test_port_change_selects_verified_spot_before_composite(self):
         case = self.market_case()
-        with patch("pilog_cfr_dss.api.main.bunker_snapshot", return_value=self.bunker("Singapore")):
+        with patch("freight_desk.api.main.bunker_snapshot", return_value=self.bunker("Singapore")):
             def change(discharge, edits=None):
                 response = self.client.post("/api/v1/cases/route", json={
                     "case": case, "load": ["Bontang", "Indonesia"], "discharge": discharge, "edits": edits or {},
@@ -567,18 +567,18 @@ class FreightApiTests(TestCase):
         self.assertNotIn("S10TC", snapshot["series"])
         with self.assertRaises(ValueError):
             parse_report(html.replace("63,500 DWT", "63,500 MT"), fetched)
-        with patch("pilog_cfr_dss.sources.freightx.fetch_report", side_effect=[snapshot, OSError]), patch(
-                "pilog_cfr_dss.sources.freightx.latest_report", side_effect=[None, snapshot]), patch(
-                "pilog_cfr_dss.sources.freightx._save") as save:
+        with patch("freight_desk.sources.freightx.fetch_report", side_effect=[snapshot, OSError]), patch(
+                "freight_desk.sources.freightx.latest_report", side_effect=[None, snapshot]), patch(
+                "freight_desk.sources.freightx._save") as save:
             self.assertEqual(refresh_report(ROOT), snapshot)
             self.assertEqual(refresh_report(ROOT), snapshot)
             save.assert_called_once_with(ROOT / "runtime/freightx/tc-rates_latest.json", snapshot)
 
     def test_default_falls_back_when_market_sources_are_unavailable(self):
-        with patch("pilog_cfr_dss.api.main.fetch_snapshot", side_effect=OSError), patch(
-                "pilog_cfr_dss.api.main.verify_benchmarks", side_effect=OSError), patch(
-                "pilog_cfr_dss.api.main.fetch_prices", side_effect=OSError), patch(
-                "pilog_cfr_dss.api.main.read_prices", return_value=None):
+        with patch("freight_desk.api.main.fetch_snapshot", side_effect=OSError), patch(
+                "freight_desk.api.main.verify_benchmarks", side_effect=OSError), patch(
+                "freight_desk.api.main.fetch_prices", side_effect=OSError), patch(
+                "freight_desk.api.main.read_prices", return_value=None):
             response = self.client.get("/api/v1/cases/default")
         self.assertEqual(response.status_code, 200, response.text)
         body = response.json()
@@ -592,16 +592,16 @@ class FreightApiTests(TestCase):
         self.assertEqual(manual.status_code, 200, manual.text)
 
     def test_new_case_reloads_bunker_prices_even_if_tc_fetch_fails(self):
-        from pilog_cfr_dss.sources.shipandbunker import URL
+        from freight_desk.sources.shipandbunker import URL
         first = {"provider": "Ship & Bunker", "url": URL, "observed_on": "2026-11-26",
                  "fetched_at": "2026-11-26T08:00:00+00:00", "prices": {"VLSFO": "811.50", "LSMGO": "1077.50"}}
         second = {**first, "observed_on": "2026-11-27", "fetched_at": "2026-11-27T08:00:00+00:00",
                   "prices": {"VLSFO": "831.50", "LSMGO": "1090.00"}}
-        with patch("pilog_cfr_dss.api.main.fetch_snapshot", side_effect=OSError), patch(
-                "pilog_cfr_dss.api.main.verify_benchmarks", side_effect=OSError), patch(
-                "pilog_cfr_dss.api.main.fetch_prices", side_effect=[first, second, OSError]) as fetch, patch(
-                "pilog_cfr_dss.api.main.read_prices", side_effect=[None, first, second]), patch(
-                "pilog_cfr_dss.api.main.save_prices"):
+        with patch("freight_desk.api.main.fetch_snapshot", side_effect=OSError), patch(
+                "freight_desk.api.main.verify_benchmarks", side_effect=OSError), patch(
+                "freight_desk.api.main.fetch_prices", side_effect=[first, second, OSError]) as fetch, patch(
+                "freight_desk.api.main.read_prices", side_effect=[None, first, second]), patch(
+                "freight_desk.api.main.save_prices"):
             responses = [self.client.get("/api/v1/cases/default") for _ in range(3)]
         self.assertEqual(fetch.call_count, 3)
         self.assertTrue(all(response.headers["Cache-Control"] == "no-store" for response in responses))
@@ -624,10 +624,10 @@ class FreightApiTests(TestCase):
         bunker = self.bunker("Singapore")
         bunker["prices"]["LSMGO"] = "1100"
         fearnpulse = {"tc_rates": {}, "bunkers": {}, "fetched_at": "2026-11-28T09:00:00+00:00"}
-        with patch("pilog_cfr_dss.api.main.bunker_snapshot", return_value=bunker) as fetch, patch(
-                "pilog_cfr_dss.api.main.fearnpulse_snapshot", return_value=(fearnpulse, False)), patch(
-                "pilog_cfr_dss.api.main.baltic_status", return_value={"status": "verified"}), patch(
-                "pilog_cfr_dss.api.main.default_case") as defaults:
+        with patch("freight_desk.api.main.bunker_snapshot", return_value=bunker) as fetch, patch(
+                "freight_desk.api.main.fearnpulse_snapshot", return_value=(fearnpulse, False)), patch(
+                "freight_desk.api.main.baltic_status", return_value={"status": "verified"}), patch(
+                "freight_desk.api.main.default_case") as defaults:
             response = self.client.post("/api/v1/cases/refresh-market", json={"case": case, "edits": {
                 "case_name": "Draft test", "cargo_mt": "33000", "distance_nm": "4100",
                 "fuel.VLSFO.value": "820", "profiles.Handysize.hire_usd_day": "16000",
@@ -651,9 +651,9 @@ class FreightApiTests(TestCase):
 
     def test_market_refresh_keeps_same_hub_prices_when_source_is_unavailable(self):
         case = self.market_case()
-        with patch("pilog_cfr_dss.api.main.bunker_snapshot", return_value={"market": "Singapore"}), patch(
-                "pilog_cfr_dss.api.main.fearnpulse_snapshot", return_value=(None, True)), patch(
-                "pilog_cfr_dss.api.main.baltic_status", return_value={"status": "unavailable"}):
+        with patch("freight_desk.api.main.bunker_snapshot", return_value={"market": "Singapore"}), patch(
+                "freight_desk.api.main.fearnpulse_snapshot", return_value=(None, True)), patch(
+                "freight_desk.api.main.baltic_status", return_value={"status": "unavailable"}):
             response = self.client.post("/api/v1/cases/refresh-market", json={"case": case})
         self.assertEqual(response.status_code, 200, response.text)
         result = response.json()

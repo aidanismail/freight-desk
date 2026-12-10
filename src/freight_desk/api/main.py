@@ -15,33 +15,33 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from pilog_cfr_dss.application.freight_desk import (
+from freight_desk.application.freight_desk import (
     apply_gas_hire_estimates, apply_hire_benchmark, case_name, change_case_port, clear_stale_draft_limits, default_case, evaluate, export_case,
     fill_ammonia_planning_defaults, fork_current_gas,
     fork_with_current_dry_profiles, import_case, matrix,
     override, select_terms, serializable, set_commodity, sync_bunker, sync_fearnpulse, update_route,
 )
-from pilog_cfr_dss.calculations.ammonia import gas_density
-from pilog_cfr_dss.calculations.capacity import draft_capacity_scope
-from pilog_cfr_dss.calculations.forward_hire import FORWARD_HORIZON_MONTHS, forward_hire, laycan_date
-from pilog_cfr_dss.calculations.freight_desk import calculate, forward_freight_curve, quantities, screen_vessel
-from pilog_cfr_dss.calculations.port_time import working_windows
-from pilog_cfr_dss.models.freight_desk import (
-    AMMONIA, AMMONIA_VOYAGE_SCOPE, CAPACITY_POLICY, COMMODITIES, DRY_VESSELS, FORMULA, FULL_TOLERANCE_SELECTION, GAS_FORMULA, SCHEMA, TERMS, VESSEL_CLASSES,
+from freight_desk.calculations.ammonia import gas_density
+from freight_desk.calculations.capacity import draft_capacity_scope
+from freight_desk.calculations.forward_hire import FORWARD_HORIZON_MONTHS, forward_hire, laycan_date
+from freight_desk.calculations.freight_desk import calculate, forward_freight_curve, quantities, screen_vessel
+from freight_desk.calculations.port_time import working_windows
+from freight_desk.models.freight_desk import (
+    AMMONIA, AMMONIA_VOYAGE_SCOPE, CAPACITY_POLICY, COMMODITIES, DRY_VESSELS, FORMULA, FULL_TOLERANCE_SELECTION, GAS_FORMULA, TERMS, VESSEL_CLASSES,
     is_current_gas, supports_full_tolerance_selection, terms_label, vessel_families,
 )
-from pilog_cfr_dss.reporting.commercial_brief import commercial_brief
-from pilog_cfr_dss.reporting.formatting import input_message
-from pilog_cfr_dss.sources.baltic_profiles import URL as BALTIC_URL, verify_benchmarks
-from pilog_cfr_dss.sources.fertilizer_reports import market_context
-from pilog_cfr_dss.sources.fearnpulse import fetch_snapshot, latest_saved, save_runtime_snapshot, snapshot_order
-from pilog_cfr_dss.sources.ffa import fetch_braemar, refresh_ifchor
-from pilog_cfr_dss.sources.route_distance import port_catalog
-from pilog_cfr_dss.sources.freightx import latest_report, refresh_report, snapshot_order as hire_order
-from pilog_cfr_dss.sources.shipandbunker import (
+from freight_desk.reporting.commercial_brief import commercial_brief
+from freight_desk.reporting.formatting import input_message
+from freight_desk.sources.baltic_profiles import URL as BALTIC_URL, verify_benchmarks
+from freight_desk.sources.fertilizer_reports import market_context
+from freight_desk.sources.fearnpulse import fetch_snapshot, latest_saved, save_runtime_snapshot, snapshot_order
+from freight_desk.sources.ffa import fetch_braemar, refresh_ifchor
+from freight_desk.sources.route_distance import port_catalog
+from freight_desk.sources.freightx import latest_report, refresh_report, snapshot_order as hire_order
+from freight_desk.sources.shipandbunker import (
     GRADES, PROVIDER, fetch_prices, market_url, read_prices, route_market, save_prices,
 )
-from pilog_cfr_dss.validation.numbers import number
+from freight_desk.validation.numbers import number
 
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -385,7 +385,7 @@ def refresh_case_market(case, root):
 
 
 def create_app(root=ROOT):
-    app = FastAPI(title="PILOG Freight Desk")
+    app = FastAPI(title="Freight Desk")
     port_list = port_catalog(root)
 
     @app.exception_handler(ValueError)
@@ -508,7 +508,8 @@ def create_app(root=ROOT):
         forward = forward_freight_curve(result["case"], family, result["classes"][family]["nominal"])
         return {"case": serializable(result["case"]), "result": serializable(result),
                 "forward": serializable(forward),
-                "brief": commercial_brief(result, market), "market": serializable(market), "package_format": SCHEMA,
+                "brief": commercial_brief(result, market), "market": serializable(market),
+                "package_format": result["case"]["schema"],
                 "forked": fork}
 
     @app.post("/api/v1/cases/vessel-screen")

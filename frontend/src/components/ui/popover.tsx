@@ -12,7 +12,7 @@ export function PopoverContent({ className, align = "start", sideOffset = 5, ...
         data-slot="popover-content"
         align={align}
         sideOffset={sideOffset}
-        className={cn("z-50 overflow-hidden rounded-lg border border-pilog-line bg-white shadow-lg outline-none", className)}
+        className={cn("z-50 overflow-hidden rounded-lg border border-freight-line bg-white shadow-lg outline-none", className)}
         {...props}
       />
     </PopoverPrimitive.Portal>

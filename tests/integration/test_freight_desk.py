@@ -6,14 +6,14 @@ from pathlib import Path
 import unittest
 from unittest.mock import patch
 
-from pilog_cfr_dss.application.freight_desk import (
+from freight_desk.application.freight_desk import (
     default_case, evaluate, export_case, import_case, matrix, override, digest, select_terms, sync_fearnpulse)
-from pilog_cfr_dss.calculations.freight_desk import calculate
-from pilog_cfr_dss.sources.fearnpulse import latest_saved
-from pilog_cfr_dss.sources.fertilizer_reports import read_assessments, for_product, _read, destination_context, nearby_freight, market_context
-from pilog_cfr_dss.reporting.commercial_brief import commercial_brief
+from freight_desk.calculations.freight_desk import calculate
+from freight_desk.sources.fearnpulse import latest_saved
+from freight_desk.sources.fertilizer_reports import read_assessments, for_product, _read, destination_context, nearby_freight, market_context
+from freight_desk.reporting.commercial_brief import commercial_brief
 from tests.unit.test_freight_desk import example
-from pilog_cfr_dss.models.freight_desk import terms_catalog
+from freight_desk.models.freight_desk import terms_catalog
 def benchmark():
     return {"provider": "FreightX", "observed_on": "2026-12-01", "fetched_at": "2026-12-02T00:00:00+00:00",
             "source_sha256": "demo", "source_url": "https://freightx.gr/reports/",
@@ -33,7 +33,7 @@ class FreightIntegrationTests(unittest.TestCase):
             self.assertEqual(self.case["ports"][side]["time_margin_percent"], "0")
 
     def test_class_hire_is_used_in_engine_brief_and_replay(self):
-        from pilog_cfr_dss.application.freight_desk import apply_hire_benchmark
+        from freight_desk.application.freight_desk import apply_hire_benchmark
         c = deepcopy(self.case)
         data = benchmark()
         apply_hire_benchmark(c, data)
@@ -184,7 +184,9 @@ class FreightIntegrationTests(unittest.TestCase):
 
     def test_package_exact_replay_and_tamper(self):
         original=calculate(self.case)
-        restored=import_case(export_case(self.case))
+        exported = export_case(self.case)
+        self.assertEqual(json.loads(exported)["format"], "FREIGHT-DESK.1")
+        restored=import_case(exported)
         self.assertEqual(calculate(restored),original)
         payload=json.loads(export_case(self.case));payload["case"]["cargo_mt"]="1"
         with self.assertRaisesRegex(ValueError,"HASH"):import_case(json.dumps(payload).encode())
@@ -195,6 +197,16 @@ class FreightIntegrationTests(unittest.TestCase):
         changed=deepcopy(self.case)
         changed["terms_snapshot"]["SHINC"]["factor"]="1.2"
         with self.assertRaisesRegex(ValueError,"TERMS_VERSION"):calculate(changed)
+
+    def test_legacy_package_keeps_its_format_and_input_hash(self):
+        raw = (ROOT / "tests/fixtures/fd3_bontang_hai_phong.json").read_bytes()
+        original = json.loads(raw)
+        restored = import_case(raw)
+        self.assertEqual(json.loads(export_case(restored)), original)
+        self.assertEqual(calculate(restored), calculate(original["case"]))
+        renamed = {**original, "format": "FREIGHT-DESK.1"}
+        with self.assertRaisesRegex(ValueError, "CASE_PACKAGE_SCHEMA_MISMATCH"):
+            import_case(json.dumps(renamed).encode())
 
     def test_old_packages_migrate_after_hash_and_preserve_calculation(self):
         for path in (ROOT / "outputs/contoh_6_kasus").glob("*.json"):
@@ -246,7 +258,7 @@ class FreightIntegrationTests(unittest.TestCase):
 
     def test_recommendation_upper_limit_all_fail_and_tie(self):
         c=example();c["profiles"]["Handysize"]["grain_m3"]="40000";c["profiles"]["Supramax"]["grain_m3"]="40000"
-        from pilog_cfr_dss.decisions.freight_desk import recommend
+        from freight_desk.decisions.freight_desk import recommend
         rec=recommend(calculate(c))
         self.assertIn("UPPER_TOLERANCE_NOT_FULLY_FEASIBLE",rec["reasons"])
         self.assertIn("EQUAL_COST_OPTIONS",rec["reasons"])
@@ -267,7 +279,7 @@ class FreightIntegrationTests(unittest.TestCase):
     def test_matrix_route_failure_not_zero_and_draft_not_inherited(self):
         c=deepcopy(self.case);c["ports"]["load"]["draft_limit_m"]="12"
         a=c["ports"]["load"];b=c["ports"]["discharge"]
-        with patch("pilog_cfr_dss.application.freight_desk.distance",side_effect=ValueError("down")):
+        with patch("freight_desk.application.freight_desk.distance",side_effect=ValueError("down")):
             cells=matrix(c,[(a["name"],a["country"])],[("Unknown","Nowhere")],"Handysize",ROOT)
         self.assertIsNone(cells[0]["rate"])
         self.assertTrue(cells[0]["error"])
@@ -278,7 +290,7 @@ class FreightIntegrationTests(unittest.TestCase):
         a=c["ports"]["load"]
         fake={"value":"4320","unit":"NM","source_reference":"test route"}
         override_values={("discharge","C","Z"):{"port_da_usd":"1234","terms":"SHEX0","rate_mt_day":"6000", "time_margin_percent":"24.3"}}
-        with patch("pilog_cfr_dss.application.freight_desk.distance",return_value=fake):
+        with patch("freight_desk.application.freight_desk.distance",return_value=fake):
             cells=matrix(c,[(a["name"],a["country"])],[("C","Z")],"Handysize",ROOT,port_overrides=override_values)
         self.assertEqual(c,old)
         derived=cells[0]["result"]["case"]

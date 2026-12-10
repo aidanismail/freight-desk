@@ -2,9 +2,9 @@ from copy import deepcopy
 from decimal import Decimal as D
 from unittest import TestCase
 
-from pilog_cfr_dss.calculations.capacity import draft_capacity_scope
-from pilog_cfr_dss.calculations.freight_desk import calculate, capacity_screen, summarize
-from pilog_cfr_dss.models.freight_desk import CAPACITY_POLICY
+from freight_desk.calculations.capacity import draft_capacity_scope
+from freight_desk.calculations.freight_desk import calculate, capacity_screen, summarize
+from freight_desk.models.freight_desk import CAPACITY_POLICY
 from tests.unit.test_ammonia import golden
 from tests.unit.test_freight_desk import example
 

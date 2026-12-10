@@ -1,21 +1,21 @@
 """Deterministic dry-bulk and ammonia calculator shared by UI, CLI and matrix."""
 from decimal import Decimal, ROUND_CEILING, localcontext
 import json
-from pilog_cfr_dss.calculations.capacity import bulk_capacity, capacity_result, cargo_limits, refined_bulk_capacity
-from pilog_cfr_dss.calculations.ammonia import (
+from freight_desk.calculations.capacity import bulk_capacity, capacity_result, cargo_limits, refined_bulk_capacity
+from freight_desk.calculations.ammonia import (
     ammonia_capacity, gas_density, gas_hire, gas_start, has_date, positive, refined_ammonia_capacity, voyage_activities,
 )
-from pilog_cfr_dss.calculations.voyage_days import sea_days
-from pilog_cfr_dss.calculations.costs import daily_cost_usd
-from pilog_cfr_dss.calculations.fuel import fuel_cost_usd, sea_fuel_mt
-from pilog_cfr_dss.calculations.forward_hire import forward_hire, laycan_date
-from pilog_cfr_dss.calculations.port_time import advance, port_duration
-from pilog_cfr_dss.models.freight_desk import (
+from freight_desk.calculations.voyage_days import sea_days
+from freight_desk.calculations.costs import daily_cost_usd
+from freight_desk.calculations.fuel import fuel_cost_usd, sea_fuel_mt
+from freight_desk.calculations.forward_hire import forward_hire, laycan_date
+from freight_desk.calculations.port_time import advance, port_duration
+from freight_desk.models.freight_desk import (
     AMMONIA, AMMONIA_DENSITY_MT_M3, AMMONIA_VOYAGE_SCOPE, CAPACITY_POLICY, CLASS_HIRE_FORMULAS, COMMODITIES, GAS_FORMULA,
-    FULL_TOLERANCE_SELECTION, GAS_FILL_FRACTION, GAS_FORMULAS, GRADES, SCHEMA, is_current_gas,
+    FULL_TOLERANCE_SELECTION, GAS_FILL_FRACTION, GAS_FORMULAS, GRADES, SUPPORTED_SCHEMAS, is_current_gas,
     supports_full_tolerance_selection, terms_catalog, vessel_families,
 )
-from pilog_cfr_dss.validation.numbers import number, timestamp
+from freight_desk.validation.numbers import number, timestamp
 
 ZERO = Decimal(0)
 
@@ -397,7 +397,7 @@ def validate_case_structure(case):
             or not all(isinstance(case["fuel"].get(grade), dict) for grade in GRADES)
             or not isinstance(case.get("other_costs"), list)):
         raise ValueError("INVALID_CASE_STRUCTURE")
-    if case.get("schema") != SCHEMA:
+    if case.get("schema") not in SUPPORTED_SCHEMAS:
         raise ValueError("UNSUPPORTED_CASE_VERSION_USE_NEW_FREIGHT_CASE")
     laycan_date(case)
     expected_terms = terms_catalog(case.get("terms_version"))

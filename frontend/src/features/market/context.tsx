@@ -24,7 +24,7 @@ export function MarketContext({ market, nominal, family, commodity }: {
             </tr>
           </thead>
           <tbody>
-            <tr className="bg-pilog-notice/70 font-semibold">
+            <tr className="bg-freight-notice/70 font-semibold">
               <th scope="row">Indikasi freight</th>
               <td>{commodity}</td>
               <td>{family}</td>
@@ -39,7 +39,7 @@ export function MarketContext({ market, nominal, family, commodity }: {
                 <td>
                   {item.label}
                   {item.route_scope === "destination" && (
-                    <span className="block text-xs text-pilog-muted">Asal berbeda</span>
+                    <span className="block text-xs text-freight-muted">Asal berbeda</span>
                   )}
                 </td>
                 <td className="whitespace-nowrap">{fmt(item.detail, 0)}</td>
@@ -48,7 +48,7 @@ export function MarketContext({ market, nominal, family, commodity }: {
                 </td>
                 <td>
                   {item.publisher}
-                  <time dateTime={item.observation_date} className="block whitespace-nowrap text-xs text-pilog-muted">
+                  <time dateTime={item.observation_date} className="block whitespace-nowrap text-xs text-freight-muted">
                     {item.observation_date}
                   </time>
                 </td>
@@ -57,7 +57,7 @@ export function MarketContext({ market, nominal, family, commodity }: {
           </tbody>
         </table>
       </div>
-      {!rows.length && <p className="text-sm text-pilog-muted">Pembanding untuk rute ini belum tersedia.</p>}
+      {!rows.length && <p className="text-sm text-freight-muted">Pembanding untuk rute ini belum tersedia.</p>}
     </div>
   );
 }

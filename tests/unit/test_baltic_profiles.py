@@ -1,6 +1,6 @@
 import unittest
 from unittest.mock import Mock, patch
-from pilog_cfr_dss.sources.baltic_profiles import read_snapshot, verify_benchmarks
+from freight_desk.sources.baltic_profiles import read_snapshot, verify_benchmarks
 
 
 PAGE = """
@@ -30,13 +30,13 @@ class BalticProfilesTests(unittest.TestCase):
         self.assertEqual(data['profiles']['Handysize']['dwt_mt'],'38200')
 
     def test_rejects_non_html(self):
-        with patch('pilog_cfr_dss.sources.baltic_profiles.requests.get',
+        with patch('freight_desk.sources.baltic_profiles.requests.get',
                    return_value=response("%PDF-", "application/pdf")):
             with self.assertRaisesRegex(ValueError,'BALTIC_INVALID_DOCUMENT'):
                 verify_benchmarks()
 
     def test_checks_every_profile_against_its_own_section(self):
-        with patch('pilog_cfr_dss.sources.baltic_profiles.requests.get', side_effect=[
+        with patch('freight_desk.sources.baltic_profiles.requests.get', side_effect=[
             response(PAGE), response(PAGE.replace("14 knots on 29 mt", "14 knots on 30 mt")),
             response(PAGE.replace("TPC 49", "TPC 42")),
         ]):

@@ -4,10 +4,10 @@ from pathlib import Path
 import unittest
 from unittest.mock import patch
 
-from pilog_cfr_dss.sources.fearnpulse import normalize_payloads, _request
-from pilog_cfr_dss.sources.shipandbunker import parse_prices
+from freight_desk.sources.fearnpulse import normalize_payloads, _request
+from freight_desk.sources.shipandbunker import parse_prices
 from datetime import datetime
-from pilog_cfr_dss.reporting.formatting import price_time
+from freight_desk.reporting.formatting import price_time
 from decimal import Decimal as D
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -93,7 +93,7 @@ class MarketParserTests(unittest.TestCase):
         self.assertEqual(self.normalize(raw)["bunkers"]["fo_price_usd_mt"]["value"], "458.1234567890123456789")
 
     def test_network_failure_has_bounded_retry_and_no_quote(self):
-        with patch("pilog_cfr_dss.sources.fearnpulse.urlopen", side_effect=OSError("offline")) as request:
+        with patch("freight_desk.sources.fearnpulse.urlopen", side_effect=OSError("offline")) as request:
             with self.assertRaisesRegex(OSError, "offline"):
                 _request("https://fearnpulse.com/")
         self.assertEqual(request.call_count, 2)

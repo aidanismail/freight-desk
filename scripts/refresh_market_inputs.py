@@ -4,8 +4,8 @@ from pathlib import Path
 import sys
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"src"))
-from pilog_cfr_dss.sources.fearnpulse import fetch_snapshot,save_runtime_snapshot
-from pilog_cfr_dss.sources.fertilizer_reports import read_assessments
+from freight_desk.sources.fearnpulse import fetch_snapshot,save_runtime_snapshot
+from freight_desk.sources.fertilizer_reports import read_assessments
 
 def main():
     snapshot=fetch_snapshot()

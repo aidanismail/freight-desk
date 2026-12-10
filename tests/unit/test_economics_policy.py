@@ -7,8 +7,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
-from pilog_cfr_dss.calculations.capacity import gross_dwt_screen
-from pilog_cfr_dss.calculations.economics import required_rate_net_of_commission_usd_mt
+from freight_desk.calculations.capacity import gross_dwt_screen
+from freight_desk.calculations.economics import required_rate_net_of_commission_usd_mt
 
 
 class EconomicsPolicyTests(unittest.TestCase):

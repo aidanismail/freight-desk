@@ -1,9 +1,9 @@
 """Presentation only: every amount and action comes from engine/rules."""
-from pilog_cfr_dss.reporting.formatting import input_message, number_text as n, price_time
-from pilog_cfr_dss.calculations.freight_desk import forward_freight_curve
-from pilog_cfr_dss.models.freight_desk import COMMODITIES, is_current_gas, terms_code
-from pilog_cfr_dss.sources.freightx import REPORT_URL
-from pilog_cfr_dss.sources.shipandbunker import MARKETS, market_url
+from freight_desk.reporting.formatting import input_message, number_text as n, price_time
+from freight_desk.calculations.freight_desk import forward_freight_curve
+from freight_desk.models.freight_desk import COMMODITIES, is_current_gas, terms_code
+from freight_desk.sources.freightx import REPORT_URL
+from freight_desk.sources.shipandbunker import MARKETS, market_url
 
 def clean(value):
     return str(value).replace("|", "/").replace("\r", " ").replace("\n", " ")
@@ -72,7 +72,7 @@ def commercial_brief(result, market=None):
                            ("net_freight_revenue_usd", "Pendapatan freight (USD)"),
                            ("surplus_usd", "**Surplus / defisit (USD)**"), ("tce_usd_day", "TCE (USD/hari)")):
             lines.append(f"| {label} | " + " | ".join(n(offer[key]) for _, offer in priced) + " |")
-        lines += ["", "Pendapatan jasa freight PILOG menggunakan komisi 0%."]
+        lines += ["", "Pendapatan jasa freight menggunakan komisi 0%."]
     elif case.get("selling_freight_usd_mt") is None:
         lines.append("Isi tarif jual untuk menghitung pendapatan freight, surplus atau defisit, dan TCE.")
     else:

@@ -53,7 +53,7 @@ def python_files():
 
 def start_api():
     return subprocess.Popen(
-        [sys.executable, "-m", "uvicorn", "pilog_cfr_dss.api.main:app", "--app-dir", str(SOURCE),
+        [sys.executable, "-m", "uvicorn", "freight_desk.api.main:app", "--app-dir", str(SOURCE),
          "--host", HOST, "--port", str(API_PORT)],
         cwd=ROOT,
     )
@@ -72,7 +72,7 @@ def main():
                 print(f"Port {port} sudah dipakai. Hentikan server dev lama terlebih dahulu.", file=sys.stderr)
                 return 1
 
-    env = {**os.environ, "PILOG_DEV_API_ORIGIN": f"http://{HOST}:{API_PORT}"}
+    env = {**os.environ, "FREIGHT_DESK_DEV_API_ORIGIN": f"http://{HOST}:{API_PORT}"}
     source_files = python_files()
     api, ui = None, None
     try:

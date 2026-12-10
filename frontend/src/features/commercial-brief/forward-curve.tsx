@@ -20,7 +20,7 @@ function QuoteSource({ quote }: { quote: ForwardQuote }) {
     {quote.source_url
       ? <a href={quote.source_url} target="_blank" rel="noreferrer" className="underline">{quote.provider}</a>
       : (quote.provider ?? "Belum tersedia")}
-    <span className="block text-pilog-muted">
+    <span className="block text-freight-muted">
       {[quote.observed_on, quote.delay_minutes && `Delay ${quote.delay_minutes} menit`,
         quote.cached && "Data tersimpan"].filter(Boolean).join(" · ")}
     </span>
@@ -65,22 +65,22 @@ function ForwardChart({ points, appliedMonth }: {
 
   return (
     <div ref={container} className="mt-4 mb-5 min-w-0">
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-xs text-pilog-muted">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-xs text-freight-muted">
         <span>USD/MT</span>
         <ul className="flex flex-wrap gap-x-4 gap-y-1" aria-label="Legenda kurva">
           <li className="flex items-center gap-1.5"><span aria-hidden="true" className="size-2 rounded-full bg-emerald-600" />High</li>
-          <li className="flex items-center gap-1.5"><span aria-hidden="true" className="size-2 rounded-full bg-pilog-action" />Acuan</li>
+          <li className="flex items-center gap-1.5"><span aria-hidden="true" className="size-2 rounded-full bg-freight-action" />Acuan</li>
           <li className="flex items-center gap-1.5"><span aria-hidden="true" className="size-2 rounded-full bg-rose-600" />Low</li>
         </ul>
       </div>
       <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Rentang indikasi freight per bulan, USD per MT"
-        className="block w-full text-pilog-action">
+        className="block w-full text-freight-action">
         {[0, 1, 2, 3].map(index => {
           const position = top + index * (bottom - top) / 3;
           const value = ceiling - index * (ceiling - floor) / 3;
           return <g key={index}>
-            <line x1={leftEdge} x2={rightEdge} y1={position} y2={position} strokeDasharray="3 5" className="stroke-pilog-line" />
-            <text x={leftEdge - 9} y={position} dy=".35em" textAnchor="end" fontSize="11" className="fill-pilog-muted">
+            <line x1={leftEdge} x2={rightEdge} y1={position} y2={position} strokeDasharray="3 5" className="stroke-freight-line" />
+            <text x={leftEdge - 9} y={position} dy=".35em" textAnchor="end" fontSize="11" className="fill-freight-muted">
               {fmt(value)}
             </text>
           </g>;
@@ -109,7 +109,7 @@ function ForwardChart({ points, appliedMonth }: {
                 <circle cx={right} cy={y(current.base)} r={point.month === appliedMonth ? 5 : 3} fill="currentColor" />
               </>}
               {(!narrow || points.length <= 6 || index % 2 === 0) &&
-                <text x={right} y={height - 12} textAnchor="middle" fontSize="11" className="fill-pilog-muted">{label}</text>}
+                <text x={right} y={height - 12} textAnchor="middle" fontSize="11" className="fill-freight-muted">{label}</text>}
             </g>
           );
         })}
@@ -123,28 +123,28 @@ export function ForwardCurve({ forward }: { forward: ForwardHire }) {
   const appliedMonth = forward.status === "applied" ? forward.selected?.month : undefined;
   const checked = forward.checked_at ? new Date(forward.checked_at) : null;
   return (
-    <section className="mt-4 w-full min-w-0 rounded-lg border border-pilog-line bg-pilog-canvas/45 p-4 sm:p-5" aria-label="Freight berdasarkan FFA">
+    <section className="mt-4 w-full min-w-0 rounded-lg border border-freight-line bg-freight-canvas/45 p-4 sm:p-5" aria-label="Freight berdasarkan FFA">
       <div className="flex flex-wrap items-baseline justify-between gap-x-2">
         <h3 className="text-base font-semibold">Freight berdasarkan FFA</h3>
-        {forward.proxy && <span className="text-xs text-pilog-muted">Supramax 10TC · Proxy Ultramax</span>}
+        {forward.proxy && <span className="text-xs text-freight-muted">Supramax 10TC · Proxy Ultramax</span>}
       </div>
       {points.some(point => point.values) && <ForwardChart points={points} appliedMonth={appliedMonth} />}
       {points.length ? <div className="mt-4 overflow-x-auto"><table className="w-full text-sm [&_td]:py-2 [&_th]:py-2 [&_td:not(:last-child)]:pr-3 [&_th:not(:last-child)]:pr-3">
         <thead><tr><th scope="col">Bulan</th><th scope="col">Freight (USD/MT)</th><th scope="col">Hire FFA (USD/hari)</th><th scope="col">Sumber batas</th></tr></thead>
         <tbody>
           {points.map(point => (
-            <tr key={point.month} className={point.month === appliedMonth ? "bg-pilog-notice/70 font-semibold" : undefined}>
+            <tr key={point.month} className={point.month === appliedMonth ? "bg-freight-notice/70 font-semibold" : undefined}>
               <td>{monthLabel.format(new Date(`${point.month}-01T00:00:00Z`))}
-                {point.contract_period?.includes("-Q") && <span className="block whitespace-nowrap text-pilog-muted">
+                {point.contract_period?.includes("-Q") && <span className="block whitespace-nowrap text-freight-muted">
                   {point.contract_period.split("-").reverse().join(" ")}
                 </span>}</td>
               <td className="whitespace-nowrap tabular-nums">{rateRange(point.low.freight_usd_mt, point.high.freight_usd_mt)}
-                {point.values && point.month === appliedMonth && <span className="block text-pilog-action"><span>Dipakai</span> {fmt(point.freight_usd_mt)}</span>}</td>
+                {point.values && point.month === appliedMonth && <span className="block text-freight-action"><span>Dipakai</span> {fmt(point.freight_usd_mt)}</span>}</td>
               <td className="whitespace-nowrap tabular-nums">{rateRange(point.low.usd_day, point.high.usd_day)}</td>
               <td>{point.low.provider === point.high.provider ? <>
                 <QuoteSource quote={point.low} />
                 {(point.source_count ?? 0) > 1 &&
-                  <span className="block text-xs text-pilog-muted">{point.source_count} sumber dibandingkan</span>}
+                  <span className="block text-xs text-freight-muted">{point.source_count} sumber dibandingkan</span>}
               </> : <div className="flex flex-wrap gap-x-5 gap-y-1">
                 <div><span className="text-rose-700">Low</span> <QuoteSource quote={point.low} /></div>
                 <div><span className="text-emerald-700">High</span> <QuoteSource quote={point.high} /></div>
@@ -152,12 +152,12 @@ export function ForwardCurve({ forward }: { forward: ForwardHire }) {
             </tr>
           ))}
         </tbody>
-      </table></div> : <p className="text-xs text-pilog-muted">Kurva bulanan belum tersedia.</p>}
+      </table></div> : <p className="text-xs text-freight-muted">Kurva bulanan belum tersedia.</p>}
       {Object.entries(forward.source_status ?? {}).map(([source, status]) => status === "unavailable" && (
-        <p key={source} className="mt-1 text-xs text-pilog-muted">{providers[source as keyof typeof providers] ?? source} belum tersedia.</p>
+        <p key={source} className="mt-1 text-xs text-freight-muted">{providers[source as keyof typeof providers] ?? source} belum tersedia.</p>
       ))}
       {checked && Number.isFinite(checked.getTime()) &&
-        <p className="mt-2 text-xs text-pilog-muted">Dicek {checkLabel.format(checked)} WIB</p>}
+        <p className="mt-2 text-xs text-freight-muted">Dicek {checkLabel.format(checked)} WIB</p>}
     </section>
   );
 }

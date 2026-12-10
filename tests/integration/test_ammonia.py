@@ -5,17 +5,17 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from pilog_cfr_dss.api.main import bunker_snapshot, create_app
-from pilog_cfr_dss.application.freight_desk import default_case, export_case, gas_profiles, serializable
-from pilog_cfr_dss.sources.shipandbunker import read_prices
+from freight_desk.api.main import bunker_snapshot, create_app
+from freight_desk.application.freight_desk import default_case, export_case, gas_profiles, serializable
+from freight_desk.sources.shipandbunker import read_prices
 from tests.unit.test_ammonia import GOLDEN, ROOT, draft, golden
 
 
 class AmmoniaApiTests(TestCase):
     def setUp(self):
         self.client = TestClient(create_app())
-        self.enterContext(patch("pilog_cfr_dss.api.main.latest_report", return_value=None))
-        self.enterContext(patch("pilog_cfr_dss.api.main.bunker_snapshot", return_value=None))
+        self.enterContext(patch("freight_desk.api.main.latest_report", return_value=None))
+        self.enterContext(patch("freight_desk.api.main.bunker_snapshot", return_value=None))
 
     def post(self, path, payload):
         response = self.client.post("/api/v1" + path, json=payload)
@@ -177,7 +177,7 @@ class AmmoniaApiTests(TestCase):
         load, discharge = ([case["ports"][side]["name"], case["ports"][side]["country"]]
                            for side in ("load", "discharge"))
         alternate = ["Hai Phong", "Vietnam"]
-        with patch("pilog_cfr_dss.application.freight_desk.update_route") as route:
+        with patch("freight_desk.application.freight_desk.update_route") as route:
             def assign_new_distance(derived, _root):
                 derived["distance_nm"] = "1300"
                 self.assertIsNone(derived["ports"]["discharge"]["port_da_usd"])
@@ -230,7 +230,7 @@ class AmmoniaApiTests(TestCase):
         alternate = ["Hai Phong", "Vietnam"]
         documented = dict(compatibility, terminal_reference="Synthetic alternative terminal", draft_cargo_limit_mt="4000",
                           transfer_method="mt_day", transfer_value="1500", port_da_usd="12000")
-        with patch("pilog_cfr_dss.application.freight_desk.update_route",
+        with patch("freight_desk.application.freight_desk.update_route",
                    side_effect=lambda derived, _: derived.update(distance_nm="1650")):
             rows = self.post("/matrix", {"case": case, "origins": [load], "destinations": [discharge, alternate],
                 "family": "SR", "port_overrides": [["discharge", *alternate, documented]],
@@ -269,12 +269,12 @@ class AmmoniaApiTests(TestCase):
         def packaged_only(path, market):
             return None if "runtime" in path.parts else read_prices(path, market)
 
-        with patch("pilog_cfr_dss.api.main.bunker_snapshot", wraps=bunker_snapshot), patch(
-                "pilog_cfr_dss.api.main.fetch_prices", side_effect=OSError), patch(
-                "pilog_cfr_dss.api.main.read_prices", side_effect=packaged_only), patch(
-                "pilog_cfr_dss.api.main.fearnpulse_snapshot", return_value=(None, True)), patch(
-                "pilog_cfr_dss.api.main.baltic_status", return_value={"status": "unavailable"}), patch(
-                "pilog_cfr_dss.api.main.refresh_report", return_value=None):
+        with patch("freight_desk.api.main.bunker_snapshot", wraps=bunker_snapshot), patch(
+                "freight_desk.api.main.fetch_prices", side_effect=OSError), patch(
+                "freight_desk.api.main.read_prices", side_effect=packaged_only), patch(
+                "freight_desk.api.main.fearnpulse_snapshot", return_value=(None, True)), patch(
+                "freight_desk.api.main.baltic_status", return_value={"status": "unavailable"}), patch(
+                "freight_desk.api.main.refresh_report", return_value=None):
             dry = self.client.get("/api/v1/cases/default")
         self.assertEqual(dry.status_code, 200, dry.text)
         case = self.post("/cases/commodity", {"case": dry.json()["case"], "edits": {"commodity": "ammonia"}})["case"]

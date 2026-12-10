@@ -3,8 +3,8 @@ from datetime import date, datetime, timezone
 import json
 from unittest import TestCase
 
-from pilog_cfr_dss.calculations.forward_hire import add_months, forward_hire
-from pilog_cfr_dss.sources.ffa import parse_braemar_forward, parse_freightx_forward, parse_ifchor_forward
+from freight_desk.calculations.forward_hire import add_months, forward_hire
+from freight_desk.sources.ffa import parse_braemar_forward, parse_freightx_forward, parse_ifchor_forward
 
 
 NOW = datetime(2026, 12, 7, 12, tzinfo=timezone.utc)
