@@ -123,22 +123,25 @@ def commercial_brief(result, market=None):
         if not forward or not forward["points"]:
             continue
         lines += ["", f"### Freight berdasarkan FFA · {name}", "",
-                  "| Bulan | Freight (USD/MT) | Hire FFA (USD/hari) | Seri dan sumber | Tanggal quote |",
+                  "| Bulan | Freight (USD/MT) | Hire FFA (USD/hari) | Kontrak | Sumber dan tanggal quote |",
                   "|---|---:|---:|---|---|"]
         active = (forward.get("selected") or {}).get("month") if forward["status"] == "applied" else None
         for point in forward["points"]:
             month = point["month"]
             if point.get("usd_day") is None:
-                lines.append(f"| {month} | - | - | Belum tersedia | - |")
+                lines.append(f"| {month} | - | - | - | Belum tersedia |")
                 continue
-            source = f"[{clean(point['provider'])}]({point['source_url']}) · {point['series']}"
-            if point["fallback"]:
-                source += " · Alternatif"
-            if point["cached"]:
-                source += " · Data tersimpan"
-            used = " (Dipakai)" if month == active else ""
-            freight = n(point.get("freight_usd_mt"), minimum=True)
-            lines.append(f"| {month}{used} | {freight} | {n(point['usd_day'])} | {source} | {point['observed_on']} |")
+            bounds = point.get("range", {})
+            low, high = bounds.get("low", point), bounds.get("high", point)
+            freight = displayed_range(low, high, "freight_usd_mt", minimum=True)
+            hire = displayed_range(low, high, "usd_day")
+            contract = point.get("contract_period", month)
+            sources = [forward_source(low)]
+            if (upper := forward_source(high)) != sources[0]:
+                sources = [f"Low {sources[0]}", f"High {upper}"]
+            if month == active:
+                month += f" (dipakai {n(point['usd_day'])} USD/hari)"
+            lines.append(f"| {month} | {freight} | {hire} | {point['series']} {contract} | {' / '.join(sources)} |")
     lines += ["", "## Kapasitas dan tindakan", ""]
     for name, scenarios in result["classes"].items():
         row = scenarios["nominal"]
@@ -243,6 +246,23 @@ def commercial_brief(result, market=None):
         lines.append(f"Pemeriksaan Baltic {price_time(verification['checked_at'])} · {status}.")
     lines.append("")
     return "\n".join(lines)
+
+
+def displayed_range(low, high, field, *, minimum=False):
+    floor = n(low.get(field), minimum=minimum)
+    ceiling = n(high.get(field), minimum=minimum)
+    return floor if floor == ceiling else f"{floor}–{ceiling}"
+
+
+def forward_source(point):
+    source = f"[{clean(point['provider'])}]({point['source_url']})"
+    if point.get("observed_on"):
+        source += f" · {point['observed_on']}"
+    if point.get("delay_minutes"):
+        source += f" · Delay {point['delay_minutes']} menit"
+    if point.get("cached"):
+        source += " · Data tersimpan"
+    return source
 
 
 def gas_assumptions(lines, case, candidates):

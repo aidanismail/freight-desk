@@ -23,7 +23,7 @@ from pilog_cfr_dss.application.freight_desk import (
 )
 from pilog_cfr_dss.calculations.ammonia import gas_density
 from pilog_cfr_dss.calculations.capacity import draft_capacity_scope
-from pilog_cfr_dss.calculations.forward_hire import forward_hire, laycan_date
+from pilog_cfr_dss.calculations.forward_hire import FORWARD_HORIZON_MONTHS, forward_hire, laycan_date
 from pilog_cfr_dss.calculations.freight_desk import calculate, forward_freight_curve, quantities, screen_vessel
 from pilog_cfr_dss.calculations.port_time import working_windows
 from pilog_cfr_dss.models.freight_desk import (
@@ -35,7 +35,7 @@ from pilog_cfr_dss.reporting.formatting import input_message
 from pilog_cfr_dss.sources.baltic_profiles import URL as BALTIC_URL, verify_benchmarks
 from pilog_cfr_dss.sources.fertilizer_reports import market_context
 from pilog_cfr_dss.sources.fearnpulse import fetch_snapshot, latest_saved, save_runtime_snapshot, snapshot_order
-from pilog_cfr_dss.sources.ffa import refresh_ifchor
+from pilog_cfr_dss.sources.ffa import fetch_braemar, refresh_ifchor
 from pilog_cfr_dss.sources.route_distance import port_catalog
 from pilog_cfr_dss.sources.freightx import latest_report, refresh_report, snapshot_order as hire_order
 from pilog_cfr_dss.sources.shipandbunker import (
@@ -338,28 +338,32 @@ def applied_market_prices(case):
     )
 
 
-def sync_forward_market(case, freightx, ifchor, checked_at):
+def sync_forward_market(case, snapshots, checked_at):
     previous = case.get("ffa_market") or {}
     market = {"valuation_on": checked_at.astimezone(ZoneInfo("Asia/Jakarta")).date().isoformat(),
-              "checked_at": checked_at.isoformat()}
-    for key, current in (("freightx", (freightx or {}).get("ffa_curve")), ("ifchor", ifchor)):
+              "checked_at": checked_at.isoformat(), "horizon_months": FORWARD_HORIZON_MONTHS}
+    statuses = {}
+    for key, current in snapshots.items():
         saved = previous.get(key)
-        if saved and (not current or saved["observed_on"] > current["observed_on"]):
+        if saved and (not current or (saved.get("observed_on") or "") > (current.get("observed_on") or "")):
             market[key] = {**saved, "cached": True}
         elif current:
             market[key] = {**current, "cached": (bool(current.get("cached")) or
                            datetime.fromisoformat(current["fetched_at"]) < checked_at)}
+        statuses[key] = "unavailable" if key not in market else "cached" if market[key]["cached"] else "fetched"
+    market["source_status"] = statuses
     case["ffa_market"] = market
 
 
 def refresh_case_market(case, root):
     checked_at = datetime.now(timezone.utc)
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    with ThreadPoolExecutor(max_workers=5) as pool:
         market = pool.submit(fearnpulse_snapshot, root)
         dry = case["commodity"] != AMMONIA
         baltic = pool.submit(baltic_status) if dry else None
         hire = pool.submit(refresh_report, root) if dry else None
         ffa = pool.submit(refresh_ifchor, root, checked_at) if dry else None
+        braemar = pool.submit(fetch_braemar, checked_at) if dry else None
         update_bunker_for_route(case, lambda hub: bunker_snapshot(root, hub), preserve_previous=True)
         snapshot, fallback = market.result()
         previous = case.get("market_snapshot", {})
@@ -372,7 +376,8 @@ def refresh_case_market(case, root):
             saved = case.get("hire_snapshot")
             if spot_hire and hire_order(spot_hire) >= hire_order(saved):
                 apply_hire_benchmark(case, spot_hire, preserve_replay=True)
-            sync_forward_market(case, spot_hire, ffa.result(), checked_at)
+            sync_forward_market(case, {"freightx": (spot_hire or {}).get("ffa_curve"), "ifchor": ffa.result(),
+                                       "braemar": braemar.result()}, checked_at)
             case["profile_source"]["live_verification"] = baltic.result()
         else:
             apply_gas_hire_estimates(case, root)

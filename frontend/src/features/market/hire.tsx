@@ -112,11 +112,11 @@ export function Hire({
               value={forwardRate ? fmt(forwardRate, Number.isInteger(Number(forwardRate)) ? 0 : 2) : ""} change={() => undefined} />
           : field(hirePath, `${family} (USD/hari)`, true)}
         {forwardActive ? <small className="block">
-          FFA {forward.selected?.month} · {forward.selected?.provider} · {forward.selected?.series}
+          FFA {forward.selected?.contract_period ?? forward.selected?.month} · {forward.selected?.provider} · {forward.selected?.series}
           {forward.proxy && " · Proxy Ultramax"}{forward.selected?.cached && " · Data tersimpan"}
         </small> : forwardUnavailable ? <small className="block text-pilog-danger" role="status">
-          {forward.status === "outside_horizon" ? "Laycan di luar batas tiga bulan untuk FFA." :
-            "Quote bulanan FFA untuk laycan belum tersedia."}
+          {forward.status === "outside_horizon" ? `Laycan di luar batas ${forward.horizon_months ?? 3} bulan untuk FFA.` :
+            "Quote FFA untuk periode laycan belum tersedia."}
         </small> : <small className="block">{freightxLink ? (
           <a href={freightxLink} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-pilog-primary">
             {sourceDescription(hirePath)}

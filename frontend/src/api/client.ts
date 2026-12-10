@@ -1,14 +1,20 @@
 export type Port = [string, string];
 export type VesselClass = "Handysize" | "Supramax" | "Ultramax" | "SR" | "Handy SR";
-export type ForwardPoint = {
-  month: string;
+export type ForwardQuote = {
   usd_day?: string;
   freight_usd_mt?: string;
-  series?: string;
   provider?: string;
   source_url?: string;
-  observed_on?: string;
+  observed_on?: string | null;
   cached?: boolean;
+  delay_minutes?: number;
+};
+export type ForwardPoint = ForwardQuote & {
+  month: string;
+  series?: string;
+  contract_period?: string;
+  range?: { low: ForwardQuote; high: ForwardQuote };
+  source_count?: number;
   fallback?: boolean;
 };
 export type ForwardHire = {
@@ -18,6 +24,8 @@ export type ForwardHire = {
   proxy?: boolean;
   checked_at?: string | null;
   laycan_on?: string;
+  horizon_months?: number;
+  source_status?: Record<string, "fetched" | "cached" | "unavailable">;
 };
 export type VesselScreen = {
   vessel_class: VesselClass;
