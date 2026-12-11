@@ -1,6 +1,5 @@
 from copy import deepcopy
 from decimal import Decimal as D, localcontext
-from datetime import date
 import json
 from pathlib import Path
 import unittest
@@ -21,6 +20,7 @@ def benchmark():
                        for code, value in (("HS7TC", "16000"), ("S11TC", "22000"))}}
 
 ROOT=Path(__file__).resolve().parents[2]
+LEGACY_CASE = ROOT / "tests/fixtures/fd3_bontang_hai_phong.json"
 
 
 class FreightIntegrationTests(unittest.TestCase):
@@ -199,7 +199,7 @@ class FreightIntegrationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"TERMS_VERSION"):calculate(changed)
 
     def test_legacy_package_keeps_its_format_and_input_hash(self):
-        raw = (ROOT / "tests/fixtures/fd3_bontang_hai_phong.json").read_bytes()
+        raw = LEGACY_CASE.read_bytes()
         original = json.loads(raw)
         restored = import_case(raw)
         self.assertEqual(json.loads(export_case(restored)), original)
@@ -208,16 +208,27 @@ class FreightIntegrationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "CASE_PACKAGE_SCHEMA_MISMATCH"):
             import_case(json.dumps(renamed).encode())
 
-    def test_old_packages_migrate_after_hash_and_preserve_calculation(self):
-        for path in (ROOT / "outputs/contoh_6_kasus").glob("*.json"):
-            raw = path.read_bytes()
-            old = json.loads(raw)["case"]
-            before = calculate(old)["classes"]
-            migrated = import_case(raw)
-            self.assertEqual(migrated["formula_version"], "FD.2")
-            self.assertEqual(calculate(migrated)["classes"], before)
-            self.assertEqual(migrated["ports"]["load"]["time_margin_percent"], "0")
-            self.assertEqual(migrated["sources"]["formula_version"]["status"], "migrated")
+    def test_fd1_package_migration_preserves_calculation_and_checks_hash(self):
+        old = json.loads(LEGACY_CASE.read_bytes())["case"]
+        old["formula_version"] = "FD.1"
+        for profile in old["profiles"].values():
+            profile.pop("hire_usd_day")
+        for port in old["ports"].values():
+            port.pop("time_margin_percent")
+        before = calculate(old)["classes"]
+        raw = export_case(old)
+
+        migrated = import_case(raw)
+        self.assertEqual(migrated["formula_version"], "FD.2")
+        self.assertEqual(calculate(migrated)["classes"], before)
+        for port in migrated["ports"].values():
+            self.assertEqual(port["time_margin_percent"], "0")
+        self.assertEqual(migrated["sources"]["formula_version"]["status"], "migrated")
+
+        tampered = json.loads(raw)
+        tampered["case"]["cargo_mt"] = "1"
+        with self.assertRaisesRegex(ValueError, "CASE_PACKAGE_HASH_MISMATCH"):
+            import_case(json.dumps(tampered).encode())
 
     def test_override_preserves_source_and_original(self):
         c=deepcopy(self.case);old=digest(c)

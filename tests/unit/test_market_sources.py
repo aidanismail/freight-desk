@@ -7,7 +7,6 @@ from unittest.mock import patch
 from freight_desk.sources.fearnpulse import normalize_payloads, _request
 from freight_desk.sources.shipandbunker import parse_prices
 from datetime import datetime
-from freight_desk.reporting.formatting import price_time
 from decimal import Decimal as D
 
 ROOT = Path(__file__).resolve().parents[2]
