@@ -5,12 +5,6 @@ frontend/node_modules/
 frontend/dist/
 runtime/
 outputs/
-outputs/ui_cases/
-outputs/ui_review/
-outputs/market_cache/
-outputs/latest_freight/
-outputs/route_coverage_audit_i5.json
-outputs/runs/
 __pycache__/
 *.py[cod]
 .pytest_cache/
@@ -24,7 +18,6 @@ htmlcov/
 .env
 .env.*
 !.env.example
-.streamlit/secrets.toml
 *.log
 docs/*
 
@@ -32,7 +25,3 @@ docs/*
 .DS_Store
 Thumbs.db
 ~$*
-
-# Generated learning previews and inspection logs
-outputs/learning/*.png
-outputs/learning/*.inspect.ndjson
