@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Calculator, Download, FolderOpen, Plus } from "lucide-react";
+import { Download, FolderOpen, Plus } from "lucide-react";
 import { Button } from "../components/ui/button";
 import {
   download,
@@ -442,6 +442,7 @@ export function App() {
             <h1 className="font-bold">Freight Desk</h1>
           </div>
           <div className="flex w-full flex-wrap items-center gap-1.5 sm:w-auto">
+            <a href="/katalog" className="inline-flex h-9 items-center rounded-lg border border-freight-line px-3.5 text-sm font-medium hover:bg-freight-canvas">Katalog</a>
             <Button
               variant="outline"
               disabled={Boolean(busy)}

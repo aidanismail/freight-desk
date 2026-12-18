@@ -178,7 +178,7 @@ class AmmoniaApiTests(TestCase):
                            for side in ("load", "discharge"))
         alternate = ["Hai Phong", "Vietnam"]
         with patch("freight_desk.application.freight_desk.update_route") as route:
-            def assign_new_distance(derived, _root):
+            def assign_new_distance(derived, _root, *, snapshot=None):
                 derived["distance_nm"] = "1300"
                 self.assertIsNone(derived["ports"]["discharge"]["port_da_usd"])
                 self.assertIsNone(derived["ports"]["discharge"]["transfer_value"])
@@ -231,7 +231,7 @@ class AmmoniaApiTests(TestCase):
         documented = dict(compatibility, terminal_reference="Synthetic alternative terminal", draft_cargo_limit_mt="4000",
                           transfer_method="mt_day", transfer_value="1500", port_da_usd="12000")
         with patch("freight_desk.application.freight_desk.update_route",
-                   side_effect=lambda derived, _: derived.update(distance_nm="1650")):
+                   side_effect=lambda derived, _, **kw: derived.update(distance_nm="1650")):
             rows = self.post("/matrix", {"case": case, "origins": [load], "destinations": [discharge, alternate],
                 "family": "SR", "port_overrides": [["discharge", *alternate, documented]],
                 "leg_overrides": [[load, alternate, {"return": "800"}]]})

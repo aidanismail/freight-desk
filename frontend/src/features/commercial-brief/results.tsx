@@ -62,7 +62,7 @@ function FreightCard({
 }) {
   const { load, discharge } = data.ports;
   const commodity =
-    catalog?.commodities[String(data.commodity)] ?? String(data.commodity);
+    data.commodity_snapshot?.name ?? catalog?.commodities[String(data.commodity)] ?? String(data.commodity);
   const route = [load, discharge]
     .map((port) => [port.name, port.country].filter(Boolean).join(", "))
     .join(" → ");
@@ -346,7 +346,7 @@ export function Results({
         />
       )}
       {rows && <MarketContext market={evaluation.market} nominal={rows.nominal} family={family}
-        commodity={catalog?.commodities[String(data.commodity)] ?? String(data.commodity)} />}
+        commodity={data.commodity_snapshot?.name ?? catalog?.commodities[String(data.commodity)] ?? String(data.commodity)} />}
       {evaluation.forward && <ForwardCurve forward={evaluation.forward} />}
       {rows?.nominal.capacity && <FreightDetails rows={rows} data={data} family={family} />}
       {brief ? (

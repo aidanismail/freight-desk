@@ -1,14 +1,29 @@
-import type { Case, Catalog, Fields, Port } from "../../api/client";
+import type { Case, Catalog, CommodityKind, Fields, Port } from "../../api/client";
 import { Plus, Trash2 } from "lucide-react";
-import { Input, PortPicker, Select } from "../../components/fields";
+import { Input, PortPicker, SearchPicker } from "../../components/fields";
 import { Button } from "../../components/ui/button";
 import { PortOperationFields, portTimeBasis } from "./port-operation-fields";
 
 export type Edit = (path: string, value: unknown) => void;
 
 export const portKey = (port: Port) => JSON.stringify(port);
-export const portOptions = (entries: Port[]) =>
-  Object.fromEntries(entries.map((port) => [portKey(port), port.join(", ")]));
+export function portOptions(catalog: Catalog, currentPorts: Port[]) {
+  const options = Object.fromEntries([...catalog.ports, ...currentPorts].map((port) => [portKey(port), port.join(", ")]));
+  const disabledOptions = new Set<string>();
+  for (const port of catalog.reference_choices?.ports ?? []) {
+    const key = `reference:${port.code}`;
+    const name = [port.name, port.country, port.port_code].filter(Boolean).join(", ");
+    options[key] = `${name} · Rute belum tersedia`;
+    disabledOptions.add(key);
+  }
+  return { options, disabledOptions };
+}
+
+const cargoTypes: Record<CommodityKind, string> = {
+  dry_bulk: "Dry Bulk",
+  liquid_bulk: "Liquid Bulk",
+  breakbulk: "Breakbulk"
+};
 export const casePort = (caseData: Case, side: "load" | "discharge"): Port => [
   caseData.ports[side].name,
   caseData.ports[side].country
@@ -30,6 +45,19 @@ export function Voyage({
   changePort: (side: "load" | "discharge", newPort: Port) => void;
 }) {
   const isGas = caseData.commodity === "ammonia";
+  const isBreakbulk = caseData.commodity_snapshot?.kind === "breakbulk";
+  const cargoKind = caseData.commodity_snapshot?.kind ?? (isGas ? "liquid_bulk" : "dry_bulk");
+  const cargoOptions = Object.entries(catalog.commodities).filter(([code]) => catalog.commodity_kinds[code] === cargoKind);
+  const commodities = Object.fromEntries(cargoOptions);
+  if (caseData.commodity_snapshot) commodities[caseData.commodity_snapshot.code] = caseData.commodity_snapshot.name;
+
+  function firstCargo(kind: CommodityKind) {
+    const preferred = kind === "dry_bulk" ? "urea_granular" : kind === "liquid_bulk" ? "ammonia" : undefined;
+    if (preferred && catalog.commodity_kinds[preferred] === kind) return preferred;
+    return Object.keys(catalog.commodities).find(code => catalog.commodity_kinds[code] === kind);
+  }
+  const stowageSource = caseData.sources.stowage_factor_m3_mt;
+  const stowageRange = stowageSource?.range_m3_mt;
   const currentGas = isGas && caseData.formula_version === "FD.5";
   const field = (path: string, title: string, optional = false, emptyValue: string | null = null) => (
     <Input
@@ -42,11 +70,7 @@ export function Voyage({
       change={(value) => edit(path, value === "" ? emptyValue : value)}
     />
   );
-  const options = portOptions(catalog.ports);
-  for (const side of ["load", "discharge"] as const)
-    options[portKey(casePort(caseData, side))] = casePort(caseData, side).join(
-      ", "
-    );
+  const ports = portOptions(catalog, [casePort(caseData, "load"), casePort(caseData, "discharge")]);
   const usesCalendar = ["load", "discharge"].some((side) =>
     get(`ports.${side}.transfer_method`) !== "fixed_days" &&
     portTimeBasis(key => get(`ports.${side}.${key}`)) === "calendar");
@@ -72,17 +96,32 @@ export function Voyage({
               key={side}
               required
               label={side === "load" ? "Pelabuhan muat" : "Pelabuhan bongkar"}
-              options={options}
+              {...ports}
               value={portKey(casePort(caseData, side))}
               change={(value) => changePort(side, JSON.parse(value) as Port)}
             />
           ))}
         </div>
+        <fieldset className="mb-3 flex flex-wrap gap-x-4 gap-y-2 text-sm">
+          <legend className="sr-only">Jenis komoditas</legend>
+          {(Object.keys(cargoTypes) as CommodityKind[]).map(kind => {
+            const next = firstCargo(kind);
+            return <label key={kind} className="flex cursor-pointer items-center gap-1.5 has-[:disabled]:cursor-default has-[:disabled]:opacity-50">
+              <input type="radio" name="commodity-kind" value={kind} checked={cargoKind === kind}
+                disabled={!next && cargoKind !== kind} className="size-3.5 accent-freight-primary"
+                onChange={() => { if (next) changeCommodity(next); }} />
+              {cargoTypes[kind]}
+            </label>;
+          })}
+        </fieldset>
         <div className="form-grid mb-3.5 grid grid-cols-1 gap-3.5 min-[480px]:grid-cols-2 lg:grid-cols-4">
-          <Select
+          <SearchPicker
             label="Komoditas"
             required
-            options={catalog.commodities}
+            options={commodities}
+            placeholder="Pilih komoditas"
+            search="Cari komoditas"
+            empty="Komoditas tidak ditemukan."
             value={String(get("commodity"))}
             change={changeCommodity}
           />
@@ -90,7 +129,7 @@ export function Voyage({
             change={(value) => edit("cargo_mt", value || null)} />
           {currentGas ? <Input label="Densitas NH₃ (MT/m³)" type="number" required exactPrecision
             value={get("gas.density_mt_m3")} change={(value) => edit("gas.density_mt_m3", value || null)} /> :
-          <Input label="Stowage factor (m³/MT)" type="number"
+          <Input label="Stowage factor (m³/MT)" type="number" exactPrecision
             required={!isGas}
             value={isGas ? null : get("stowage_factor_m3_mt")}
             disabled={isGas}
@@ -98,6 +137,19 @@ export function Voyage({
             change={(value) => edit("stowage_factor_m3_mt", value || null)} />}
           {field("tolerance_percent", "Toleransi muatan (%)")}
         </div>
+        {isBreakbulk && <p className="mb-3 text-sm text-freight-muted">
+          Estimasi breakbulk memakai model dry bulk. Isi stowage factor berdasarkan muatan dan kemasannya.
+        </p>}
+        {!isGas && !isBreakbulk && stowageSource?.status === "imsbc_upper_bound" && stowageRange && (
+          <p className="mb-3 text-sm text-freight-muted">
+            {stowageRange[0] === stowageRange[1] ? "Default IMSBC" : "Default dari batas atas IMSBC"} {stowageRange[1]} m³/MT.
+          </p>
+        )}
+        {!isGas && !isBreakbulk && caseData.commodity_snapshot && stowageSource?.status === "default_assumption" && (
+          <p className="mb-3 text-sm text-freight-muted">
+            Stowage factor memakai asumsi Freight Desk. Sesuaikan dengan karakteristik muatan.
+          </p>
+        )}
         <div className="form-grid grid grid-cols-1 gap-3.5 min-[480px]:grid-cols-2">
           {field("distance_nm", "Jarak laut (NM)")}
           {field("selling_freight_usd_mt", "Tarif jual freight (USD/MT)", true)}

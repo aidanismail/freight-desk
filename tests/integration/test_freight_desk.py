@@ -289,7 +289,7 @@ class FreightIntegrationTests(unittest.TestCase):
 
     def test_matrix_route_failure_not_zero_and_draft_not_inherited(self):
         c=deepcopy(self.case);c["ports"]["load"]["draft_limit_m"]="12"
-        a=c["ports"]["load"];b=c["ports"]["discharge"]
+        a=c["ports"]["load"]
         with patch("freight_desk.application.freight_desk.distance",side_effect=ValueError("down")):
             cells=matrix(c,[(a["name"],a["country"])],[("Unknown","Nowhere")],"Handysize",ROOT)
         self.assertIsNone(cells[0]["rate"])

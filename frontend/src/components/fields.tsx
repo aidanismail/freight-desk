@@ -103,6 +103,7 @@ type PickerSelection = { value: string; change: (value: string) => void } |
 type PickerProps = PickerSelection & {
   label: string;
   options: Record<string, string>;
+  disabledOptions?: ReadonlySet<string>;
   required?: boolean;
 };
 
@@ -111,7 +112,7 @@ export function PortPicker(props: PickerProps) {
     search="Cari pelabuhan atau negara" empty="Pelabuhan tidak ditemukan." />;
 }
 
-export function SearchPicker({ label, options, placeholder, search, empty, required, ...selection }: PickerProps & {
+export function SearchPicker({ label, options, disabledOptions, placeholder, search, empty, required, ...selection }: PickerProps & {
   placeholder: string;
   search: string;
   empty: string;
@@ -139,7 +140,7 @@ export function SearchPicker({ label, options, placeholder, search, empty, requi
             <CommandList>
               <CommandEmpty className="px-3 py-4 text-center text-freight-muted">{empty}</CommandEmpty>
               {Object.entries(options).map(([key, name]) => (
-                <CommandItem key={key} value={key} keywords={[name]} onSelect={() => {
+                <CommandItem key={key} value={key} keywords={[name]} disabled={disabledOptions?.has(key)} onSelect={() => {
                   if ("values" in selection) {
                     selection.update(selected.includes(key) ? selected.filter((item) => item !== key) : [...selected, key]);
                   } else {

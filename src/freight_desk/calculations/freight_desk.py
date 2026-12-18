@@ -11,9 +11,9 @@ from freight_desk.calculations.fuel import fuel_cost_usd, sea_fuel_mt
 from freight_desk.calculations.forward_hire import forward_hire, laycan_date
 from freight_desk.calculations.port_time import advance, port_duration
 from freight_desk.models.freight_desk import (
-    AMMONIA, AMMONIA_DENSITY_MT_M3, AMMONIA_VOYAGE_SCOPE, CAPACITY_POLICY, CLASS_HIRE_FORMULAS, COMMODITIES, GAS_FORMULA,
+    AMMONIA, AMMONIA_DENSITY_MT_M3, AMMONIA_VOYAGE_SCOPE, CAPACITY_POLICY, CLASS_HIRE_FORMULAS, GAS_FORMULA,
     FULL_TOLERANCE_SELECTION, GAS_FILL_FRACTION, GAS_FORMULAS, GRADES, SUPPORTED_SCHEMAS, is_current_gas,
-    supports_full_tolerance_selection, terms_catalog, vessel_families,
+    supports_full_tolerance_selection, terms_catalog, valid_case_commodity, vessel_families,
 )
 from freight_desk.validation.numbers import number, timestamp
 
@@ -407,7 +407,7 @@ def validate_case_structure(case):
     if (case.get("currency") != "USD"
             or (case.get("commodity") != AMMONIA and case.get("sf_unit") != "m3/MT")):
         raise ValueError("INCOMPATIBLE_CASE_UNITS")
-    if (case.get("commodity") not in COMMODITIES or set(case["profiles"]) != set(vessel_families(case))
+    if (not valid_case_commodity(case) or set(case["profiles"]) != set(vessel_families(case))
             or (case.get("commodity") == AMMONIA and case["formula_version"] not in GAS_FORMULAS)
             or (case["formula_version"] == GAS_FORMULA and case.get("commodity") != AMMONIA)):
         raise ValueError("UNSUPPORTED_COMMODITY_OR_CLASS")
