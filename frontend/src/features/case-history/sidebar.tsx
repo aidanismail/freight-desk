@@ -91,7 +91,7 @@ export function CaseHistory({
                 const date = entry ? dateFormat.format(new Date(entry.savedAt)) : undefined;
                 const product =
                   typeof commodity === "string"
-                    ? commodities?.[commodity]
+                    ? data.commodity_snapshot?.name ?? commodities?.[commodity]
                     : undefined;
                 return (
                   <li

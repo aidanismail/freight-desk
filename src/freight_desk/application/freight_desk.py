@@ -12,6 +12,7 @@ from freight_desk.models.freight_desk import (
 )
 from freight_desk.calculations.freight_desk import calculate, freight_delta, validate_case_structure
 from freight_desk.calculations.capacity import draft_capacity_scope
+from freight_desk.catalogs.storage import catalog_document
 from freight_desk.sources.baltic_profiles import read_snapshot
 from freight_desk.sources.route_distance import distance
 from freight_desk.sources.fertilizer_reports import read_assessments
@@ -76,10 +77,9 @@ def sync_fearnpulse(case, market, *, include_legacy_bunkers=True):
         }
 
 
-def dry_profiles(root: Path):
-    path = root / "data/catalogs/vessel-profiles.json"
-    vessels = json.loads(path.read_text(encoding="utf-8"))["profiles"]
-    baltic = read_snapshot()
+def dry_profiles(root: Path, *, catalogs=None):
+    vessels = catalog_document(root, "vessel-profiles", catalogs=catalogs)["profiles"]
+    baltic = (catalogs.document("baltic_vessel_benchmarks") if catalogs is not None else read_snapshot())
     profiles = {}
     provenance = {}
     for family in DRY_VESSELS:
@@ -116,10 +116,10 @@ def dry_profiles(root: Path):
     return profiles, provenance, baltic
 
 
-def fork_with_current_dry_profiles(case, root: Path):
+def fork_with_current_dry_profiles(case, root: Path, *, catalogs=None):
     """Start a new calculation from a legacy case using the current dry-bulk catalog."""
     draft = deepcopy(case)
-    profiles, sources, reference = dry_profiles(root)
+    profiles, sources, reference = dry_profiles(root, catalogs=catalogs)
     previous_sources = case["sources"]
     saved_supra = case["profiles"]["Supramax"]
     recorded_supra = case["profile_source"].get("profiles", {}).get("Supramax", {})
@@ -152,9 +152,8 @@ def fork_with_current_dry_profiles(case, root: Path):
     return draft
 
 
-def gas_profiles(root: Path, *, current=False, planning=True):
-    path = root / "data/catalogs/gas-vessel-profiles.json"
-    catalog = json.loads(path.read_text(encoding="utf-8"))
+def gas_profiles(root: Path, *, current=False, planning=True, catalogs=None):
+    catalog = catalog_document(root, "gas-vessel-profiles", catalogs=catalogs)
     if current and planning:
         catalog = {family: entry.get("planning_profile", entry) for family, entry in catalog.items()}
     profiles, sources = {}, {}
@@ -255,11 +254,11 @@ def gas_planning_sources(ports):
                                                        "time_margin_percent", "waiting_days", "allowance_days")}
 
 
-def fill_ammonia_planning_defaults(case, root):
+def fill_ammonia_planning_defaults(case, root, *, catalogs=None):
     """Fill missing data on a working case, keeping edits and vessel data together."""
     if not is_current_gas(case):
         raise ValueError("CURRENT_AMMONIA_CASE_REQUIRED")
-    profiles, sources, reference = gas_profiles(root, current=True)
+    profiles, sources, reference = gas_profiles(root, current=True, catalogs=catalogs)
     existing_reference = case["profile_source"]
     vessels = existing_reference.setdefault("vessels", {})
     details = existing_reference.setdefault("technical_references", {})
@@ -299,7 +298,7 @@ def fill_ammonia_planning_defaults(case, root):
                     profile[key] = value
                     case["sources"][path] = sources[path]
 
-    planning = charter_defaults(case, root)
+    planning = charter_defaults(case, root, catalogs=catalogs)
     for side, port in case["ports"].items():
         defaults = gas_terminal(port, planning[side])
         defaults_sources = gas_planning_sources({side: defaults})
@@ -322,9 +321,9 @@ def gas_settings():
             "laden": {"distance_basis": "route", "sea_margin_percent": "0", "speed_knots": None}}
 
 
-def charter_defaults(case, root):
-    workbook = case.get("workbook_source") or json.loads(
-        (root / "data/catalogs/voyage-defaults.json").read_text(encoding="utf-8"))["voyages"][0]
+def charter_defaults(case, root, *, catalogs=None):
+    workbook = (case.get("workbook_source") or
+                catalog_document(root, "voyage-defaults", catalogs=catalogs)["voyages"][0])
     voyage = workbook["fields"]
     return {side: dry_terminal(case["ports"][side], voyage[rate], voyage["waiting_days"] if side == "load" else "0")
             for side, rate in (("load", "loading_rate_mt_day"), ("discharge", "discharge_rate_mt_day"))}
@@ -338,6 +337,7 @@ def dry_terminal(port, rate, waiting):
 
 
 DRY_ONLY_FIELDS = ("sf_unit", "stowage_factor_m3_mt", "hire_usd_day")
+DEFAULT_STOWAGE_FACTOR = "1.315"
 MODE_FIELDS = ("ports", "gas", "cargo_mt", "bunker_delay_days", "other_costs", "selling_freight_usd_mt", *DRY_ONLY_FIELDS)
 
 
@@ -345,19 +345,46 @@ def mode_source(key):
     return key.startswith(("profiles.", "ports.", "gas.")) or key in MODE_FIELDS
 
 
-def set_commodity(case, commodity, root):
-    if commodity not in COMMODITIES:
+def apply_stowage_default(case, cargo):
+    path = "stowage_factor_m3_mt"
+    source = {"source": "Freight Desk planning default", "unit": "m3/MT", "status": "default_assumption"}
+    value = DEFAULT_STOWAGE_FACTOR
+    if cargo["kind"] == "breakbulk":
+        value = None
+        source.update(source="Breakbulk estimate using the dry-bulk model", status="manual_input_required")
+    elif cargo["sf_max_m3_mt"] is not None:
+        value = str(cargo["sf_max_m3_mt"])
+        source.update(status="imsbc_upper_bound", source=cargo["reference"], provider=cargo["provider"],
+                      edition=cargo["edition"], source_record_id=cargo["source_record_id"],
+                      observed_on=cargo["observed_on"].isoformat() if cargo["observed_on"] else None,
+                      range_m3_mt=[str(cargo["sf_min_m3_mt"]), value])
+    case[path] = value
+    case["sources"][path] = {**source, "original": value}
+
+
+def set_commodity(case, commodity, root, *, catalogs=None):
+    if not isinstance(commodity, str):
         raise ValueError("UNSUPPORTED_COMMODITY_OR_CLASS")
     previous = case["commodity"]
+    if previous == commodity:
+        return
+    cargo = catalogs.commodity_defaults(commodity) if catalogs is not None and commodity != AMMONIA else None
+    if commodity not in COMMODITIES and cargo is None:
+        raise ValueError("UNSUPPORTED_COMMODITY_OR_CLASS")
     case["commodity"] = commodity
-    if previous != commodity:
-        case.pop("vessel_choice", None)
+    case.pop("vessel_choice", None)
+    case.pop("commodity_snapshot", None)
+    if commodity not in COMMODITIES:
+        case["commodity_snapshot"] = {"code": commodity, "name": cargo["name"], "kind": cargo["kind"]}
     if (previous == AMMONIA) == (commodity == AMMONIA):
+        if cargo is not None:
+            apply_stowage_default(case, cargo)
         return
     gas = commodity == AMMONIA
     drafts = case.setdefault("vessel_drafts", {})
     target = "gas" if gas else "dry"
     drafts["dry" if gas else "gas"] = {
+        "commodity": previous,
         "profiles": case["profiles"], "profile_source": case["profile_source"],
         "formula_version": case["formula_version"], "report_snapshot": case["report_snapshot"],
         "sources": {k: v for k, v in case["sources"].items() if mode_source(k)},
@@ -366,8 +393,9 @@ def set_commodity(case, commodity, root):
     draft = drafts.pop(target, None)
     current_ports = case["ports"]
     if draft is None:
-        profiles, sources, reference = gas_profiles(root, current=True) if gas else dry_profiles(root)
-        planning = charter_defaults(case, root)
+        profiles, sources, reference = (gas_profiles(root, current=True, catalogs=catalogs) if gas else
+                                        dry_profiles(root, catalogs=catalogs))
+        planning = charter_defaults(case, root, catalogs=catalogs)
         operations = {"ports": {side: gas_terminal(port, port) for side, port in planning.items()}
                       if gas else planning, "bunker_delay_days": "0",
                       "other_costs": [], "selling_freight_usd_mt": None}
@@ -393,20 +421,22 @@ def set_commodity(case, commodity, root):
         for key in DRY_ONLY_FIELDS:
             case.pop(key, None)
     elif not gas:
-        for key, value in zip(DRY_ONLY_FIELDS, ("m3/MT", "1.315", "13000")):
+        for key, value in zip(DRY_ONLY_FIELDS, ("m3/MT", DEFAULT_STOWAGE_FACTOR, "13000")):
             case.setdefault(key, value)
+        if cargo is not None and draft.get("commodity") != commodity:
+            apply_stowage_default(case, cargo)
     for side, port in current_ports.items():
-        change_case_port(case, side, (port["name"], port["country"]), root=root)
+        change_case_port(case, side, (port["name"], port["country"]), root=root, catalogs=catalogs)
     case["report_snapshot"] = draft.get("report_snapshot") or read_assessments(root, scope=target)
     apply_gas_hire_estimates(case, root)
 
 
-def change_case_port(case, side, chosen, *, root=None):
+def change_case_port(case, side, chosen, *, root=None, catalogs=None):
     current = case["ports"][side]
     if chosen == (current["name"], current["country"]):
         return False
     if is_current_gas(case):
-        planning = charter_defaults(case, root)[side] if root is not None else None
+        planning = charter_defaults(case, root, catalogs=catalogs)[side] if root is not None else None
         case["ports"][side] = gas_terminal({"name": chosen[0], "country": chosen[1]}, planning)
         for key in tuple(case["sources"]):
             if key.startswith(f"ports.{side}."):
@@ -433,7 +463,7 @@ def clear_stale_draft_limits(case, pending=()):
             case["sources"].pop(f"ports.{side}.draft_cargo_limit_mt", None)
 
 
-def fork_current_gas(case, root, *, fill_defaults=True):
+def fork_current_gas(case, root, *, fill_defaults=True, catalogs=None):
     if case["commodity"] != AMMONIA or case["formula_version"] not in (FORMULA, GAS_FORMULA):
         raise ValueError("LEGACY_AMMONIA_CASE_REQUIRED")
     draft = deepcopy(case)
@@ -455,8 +485,8 @@ def fork_current_gas(case, root, *, fill_defaults=True):
         for key in tuple(draft["sources"]):
             if key == "gas.scope_reference" or key.startswith(("gas.positioning.", "gas.return.")):
                 del draft["sources"][key]
-        return fill_ammonia_planning_defaults(draft, root) if fill_defaults else draft
-    profiles, sources, reference = gas_profiles(root, current=True, planning=False)
+        return fill_ammonia_planning_defaults(draft, root, catalogs=catalogs) if fill_defaults else draft
+    profiles, sources, reference = gas_profiles(root, current=True, planning=False, catalogs=catalogs)
     for family, profile in draft["profiles"].items():
         for key, value in profile.items():
             if key in profiles[family]:
@@ -467,7 +497,7 @@ def fork_current_gas(case, root, *, fill_defaults=True):
     draft["sources"].update(sources)
     draft["sources"]["formula_version"] = {"status": "explicit_upgrade", "source": FORMULA,
                                              "original": case["case_id"], "input_sha256": digest(case)}
-    ports = {side: gas_terminal(port, port) for side, port in charter_defaults(draft, root).items()}
+    ports = {side: gas_terminal(port, port) for side, port in charter_defaults(draft, root, catalogs=catalogs).items()}
     draft["sources"].update(gas_planning_sources(ports))
     draft.update(case_id="fd_" + uuid4().hex, formula_version=GAS_FORMULA, profiles=profiles,
                  profile_source=reference, gas=gas_settings(), bunker_delay_days="0", other_costs=[],
@@ -475,26 +505,27 @@ def fork_current_gas(case, root, *, fill_defaults=True):
     draft.pop("vessel_choice", None)
     for key in DRY_ONLY_FIELDS:
         draft.pop(key, None)
-    return fill_ammonia_planning_defaults(draft, root)
+    return fill_ammonia_planning_defaults(draft, root, catalogs=catalogs)
 
 
-def default_case(root: Path, market: dict, bunker_market=None):
+def default_case(root: Path, market: dict, bunker_market=None, *, catalogs=None):
     if not market:
         raise ValueError("MARKET_SNAPSHOT_REQUIRED")
-    catalog_dir = root / "data/catalogs"
-    voyage = json.loads((catalog_dir / "voyage-defaults.json").read_text(encoding="utf-8"))["voyages"][0]
-    profiles, provenance, baltic = dry_profiles(root)
+    voyage = catalog_document(root, "voyage-defaults", catalogs=catalogs)["voyages"][0]
+    profiles, provenance, baltic = dry_profiles(root, catalogs=catalogs)
     vf = voyage["fields"]
     port_defaults = {}
     for side, name_key, rate_key in (("load", "loading_port", "loading_rate_mt_day"),
                                      ("discharge", "discharging_port", "discharge_rate_mt_day")):
         port_defaults[side] = dry_terminal({"name": vf[name_key], "country": ""}, vf[rate_key],
                                            vf["waiting_days"] if side == "load" else "0")
-    # Countries are read from the supplied port catalog, never inferred by route.
     from freight_desk.sources.route_distance import port_catalog
-    catalog = port_catalog(root)
+    route_snapshot = catalogs.routing_snapshot() if catalogs is not None else None
+    catalog = port_catalog(root, snapshot=route_snapshot)
+    approved_ports = catalogs.document("default-route-ports") if catalogs is not None else None
     for port in port_defaults.values():
-        matches = [country for name, country in catalog if name.casefold() == port["name"].casefold()]
+        matches = [country for name, country in catalog if name.casefold() == port["name"].casefold()
+                   and (approved_ports is None or country == approved_ports.get(port["name"]))]
         if len(matches) != 1:
             raise ValueError("DEFAULT_PORT_NOT_UNIQUE")
         port["country"] = matches[0]
@@ -503,7 +534,7 @@ def default_case(root: Path, market: dict, bunker_market=None):
         "terms_snapshot": serializable(deepcopy(TERMS)),
         "case_id": "fd_" + uuid4().hex, "currency": "USD",
         "commodity": "urea_granular", "cargo_mt": vf["cargo_mt"],
-        "sf_unit": "m3/MT", "stowage_factor_m3_mt": "1.315", "tolerance_percent": "10",
+        "sf_unit": "m3/MT", "stowage_factor_m3_mt": DEFAULT_STOWAGE_FACTOR, "tolerance_percent": "10",
         "commission_fraction": "0", "hire_usd_day": "13000", "bunker_delay_days": "0",
         "selling_freight_usd_mt": None, "other_costs": [], "ports": port_defaults,
         "start_at": datetime.now(timezone.utc).replace(day=1, hour=0, minute=0, second=0, microsecond=0).isoformat(),
@@ -522,13 +553,15 @@ def default_case(root: Path, market: dict, bunker_market=None):
         "source": voyage["source_reference"] + " :: " + voyage["sheet"],
         "status": "workbook_assumption", "sha256": voyage["source_sha256"]}
     provenance["hire_usd_day"] = {"original": "13000", "source": "Legacy FD.1/FD.2 only; FD.3 uses hire per class", "status": "legacy_unused"}
+    if catalogs is not None and (cargo := catalogs.commodity_defaults(case["commodity"])) is not None:
+        apply_stowage_default(case, cargo)
     for side, port in port_defaults.items():
         for key in ("rate_mt_day", "waiting_days", "terms", "port_da_usd", "allowance_days", "draft_limit_m", "time_margin_percent"):
             provenance["ports." + side + "." + key] = {"original": port[key], "source":
                 voyage["source_reference"] + " :: " + voyage["sheet"] if key == "rate_mt_day" or (key == "waiting_days" and side == "load")
                 else "Approved planning default; port draft unknown" if key == "draft_limit_m" else "Approved planning default",
                 "status": "workbook_assumption" if key == "rate_mt_day" or (key == "waiting_days" and side == "load") else "default_assumption"}
-    update_route(case, root)
+    update_route(case, root, snapshot=route_snapshot)
     apply_hire_benchmark(case, latest_report(root))
     return case
 
@@ -564,11 +597,11 @@ def apply_hire_benchmark(case, snapshot, *, preserve_replay=False):
         }
 
 
-def update_route(case, root):
+def update_route(case, root, *, snapshot=None):
     load, discharge = case["ports"]["load"], case["ports"]["discharge"]
     try:
         ref = distance((load["name"], load["country"]), (discharge["name"], discharge["country"]),
-                       catalog=root / "data/catalogs/ports.json")
+                       catalog=root / "data/catalogs/ports.json", snapshot=snapshot)
         case["distance_nm"] = ref["value"]
         case["sources"]["distance_nm"] = ref
     except ValueError:
@@ -687,7 +720,7 @@ def migrate_hire_provenance(case):
 
 
 def matrix(base, origins, destinations, family, root, quantity_basis="nominal", port_overrides=None,
-           *, refresh_bunker=None):
+           *, refresh_bunker=None, route_snapshot=None):
     if len(origins) * len(destinations) > 25:
         raise ValueError("MATRIX_MAX_25_CELLS")
     reference = calculate(base, vessel_class=family)["classes"][family][quantity_basis]
@@ -719,7 +752,7 @@ def matrix(base, origins, destinations, family, root, quantity_basis="nominal", 
                         derived["ports"][side]["draft_capacity_scope"] = draft_capacity_scope(derived, family, side)
             # The exact base uses the same recorded distance, including manual overrides.
             if inherited:
-                update_route(derived, root)
+                update_route(derived, root, snapshot=route_snapshot)
                 apply_hire_benchmark(derived, derived.get("hire_snapshot"))
                 if refresh_bunker:
                     refresh_bunker(derived)

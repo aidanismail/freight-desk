@@ -1,4 +1,6 @@
 """Versioned input catalog. Factors transcribed from supplied CMN screenshots."""
+import re
+
 SCHEMA = "FREIGHT-DESK.1"
 SUPPORTED_SCHEMAS = (SCHEMA, "PILOG-FREIGHT.1")
 FORMULA = "FD.4"
@@ -38,6 +40,23 @@ COMMODITIES = {
     "ammonium_chloride": "Ammonium chloride",
     AMMONIA: "Amonia",
 }
+
+
+def case_commodity_label(case):
+    return COMMODITIES.get(case["commodity"]) or case["commodity_snapshot"]["name"]
+
+
+def valid_case_commodity(case):
+    code = case.get("commodity")
+    if not isinstance(code, str):
+        return False
+    if code in COMMODITIES:
+        return case.get("commodity_snapshot") is None
+    cargo = case.get("commodity_snapshot")
+    return (isinstance(cargo, dict) and cargo.get("code") == code
+            and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}", code) is not None
+            and cargo.get("kind") in ("dry_bulk", "breakbulk")
+            and isinstance(cargo.get("name"), str) and 0 < len(cargo["name"].strip()) <= 200)
 # Exclusions are local weekday/minute boundaries; Monday=0, Sunday=6.
 # Factors are source observations, not universal contractual coefficients.
 _ROWS = [

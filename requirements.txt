@@ -7,3 +7,5 @@ searoute==1.6.0
 pypdfium2==5.14.0
 requests>=2.31,<3
 tzdata>=2024.1
+psycopg[binary]==3.3.10
+python-dotenv==1.2.4

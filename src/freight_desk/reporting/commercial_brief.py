@@ -1,7 +1,7 @@
 """Presentation only: every amount and action comes from engine/rules."""
 from freight_desk.reporting.formatting import input_message, number_text as n, price_time
 from freight_desk.calculations.freight_desk import forward_freight_curve
-from freight_desk.models.freight_desk import COMMODITIES, is_current_gas, terms_code
+from freight_desk.models.freight_desk import case_commodity_label, is_current_gas, terms_code
 from freight_desk.sources.freightx import REPORT_URL
 from freight_desk.sources.shipandbunker import MARKETS, market_url
 
@@ -28,12 +28,16 @@ def commercial_brief(result, market=None):
     route = " → ".join(", ".join(clean(port[key]) for key in ("name", "country") if port[key])
                        for port in (load, discharge))
     current_gas = is_current_gas(case)
+    cargo_label = clean(case_commodity_label(case))
     checks_labels = GAS_CHECK if current_gas else {**CHECK, "VOLUME": "Volume tangki (98%)"} if case["commodity"] == "ammonia" else CHECK
     candidates = [result["classes"][name]["nominal"] for name in rec["selected"]]
     lines = ["# Commercial Brief", "",
-        f"**{route}** · {COMMODITIES[case['commodity']]} · {n(case['cargo_mt'])} MT",
+        f"**{route}** · {cargo_label} · {n(case['cargo_mt'])} MT",
         "", f"Dihitung {price_time(result['calculated_at'])} · Satu arah (PoL → PoD)", "",
         "## Rekomendasi", "", f"**{rec['action']}**", ""]
+    cargo = case.get("commodity_snapshot")
+    if isinstance(cargo, dict) and cargo.get("kind") == "breakbulk":
+        lines += ["Estimasi breakbulk menggunakan model dry bulk dan stowage factor yang dimasukkan pengguna.", ""]
     if market is None:
         lines += [
             "| Kapal | Indikasi freight (USD/MT) | Total biaya (USD) | Durasi (hari) |",
@@ -52,7 +56,7 @@ def commercial_brief(result, market=None):
         for name, scenarios in result["classes"].items():
             row = scenarios["nominal"]
             indication = n(row.get("minimum_offer_usd_mt")) if row["feasible"] else "—"
-            lines.append(f"| Indikasi freight | {COMMODITIES[case['commodity']]} | {name} | {n(row['cargo_mt'])} | {indication} | Freight Desk |")
+            lines.append(f"| Indikasi freight | {cargo_label} | {name} | {n(row['cargo_mt'])} | {indication} | Freight Desk |")
         for row in [*market["voyages"], *market["prices"]]:
             kind = "Freight pasar" if row["kind"] == "freight" else "Harga " + row["basis"]
             price = n(row["low"]) if row["low"] == row["high"] else f"{n(row['low'])}–{n(row['high'])}"

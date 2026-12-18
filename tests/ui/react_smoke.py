@@ -1,10 +1,13 @@
 """Exercise the compiled React app and FastAPI together in a local browser."""
 from pathlib import Path
 import json
+import os
 import re
+from secrets import token_hex
 import socket
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 import time
 from datetime import datetime
 from decimal import Decimal
@@ -14,6 +17,7 @@ from zoneinfo import ZoneInfo
 from playwright.sync_api import expect, sync_playwright
 
 from freight_desk.calculations.forward_hire import add_months
+from freight_desk.catalogs.imports import import_file, initialize
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -27,7 +31,27 @@ def assert_aligned_inputs(*inputs):
     assert max(positions) - min(positions) < 1, positions
 
 
+def seed_reference_choices(database_url):
+    source = {"provider": "Smoke fixture", "reference": "Synthetic catalog rows", "edition": "1"}
+    with TemporaryDirectory() as temp:
+        for dataset, record in (
+            ("ports", {"code": "smoke-port", "name": "Test Reference Port", "country": "Indonesia"}),
+            ("commodities", {"code": "smoke-cargo", "name": "Test Steel Coils", "kind": "breakbulk"}),
+        ):
+            path = Path(temp) / f"{dataset}.json"
+            path.write_text(json.dumps({"dataset": dataset, "source": source, "records": [record]}), encoding="utf-8")
+            import_file(database_url, path, publish=True)
+
+
 def main():
+    database_url = os.environ.get("FREIGHT_DESK_TEST_DATABASE_URL")
+    env = os.environ.copy()
+    password = None
+    if database_url:
+        initialize(database_url, ROOT)
+        seed_reference_choices(database_url)
+        password = token_hex(32)
+        env["FREIGHT_DESK_SMOKE_CATALOG_PASSWORD"] = password
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
@@ -35,6 +59,7 @@ def main():
     code = """
 import sys
 import json
+import os
 from pathlib import Path
 from datetime import datetime, timezone
 from unittest.mock import patch
@@ -75,9 +100,11 @@ with (
     patch('freight_desk.api.main.read_prices', return_value=None),
     patch('freight_desk.api.main.save_prices'),
 ):
-    uvicorn.run(create_app(), host='127.0.0.1', port=int(sys.argv[1]))
+    uvicorn.run(create_app(database_url=os.environ.get('FREIGHT_DESK_TEST_DATABASE_URL'),
+                           catalog_password=os.environ.get('FREIGHT_DESK_SMOKE_CATALOG_PASSWORD')),
+                host='127.0.0.1', port=int(sys.argv[1]))
 """
-    server = subprocess.Popen([sys.executable, "-B", "-c", code, str(port)], cwd=ROOT)
+    server = subprocess.Popen([sys.executable, "-B", "-c", code, str(port)], cwd=ROOT, env=env)
     try:
         base_url = f"http://127.0.0.1:{port}"
         for _ in range(50):
@@ -92,14 +119,72 @@ with (
             raise TimeoutError("FastAPI not ready.")
         with sync_playwright() as pw:
             browser = pw.chromium.launch(channel="msedge" if sys.platform == "win32" else None, headless=True)
+
+            def open_page(page):
+                page.goto(base_url)
+
             page = browser.new_page(viewport={"width": 1280, "height": 960})
             errors = []
             page.on("pageerror", lambda error: errors.append(str(error)))
-            page.goto(base_url)
+            open_page(page)
             expect(page).to_have_title("Freight Desk")
             expect(page.get_by_role("heading", name="Freight Desk", exact=True)).to_be_visible()
             calculate = page.get_by_role("button", name="Hitung Freight", exact=True)
             expect(calculate).to_be_enabled(timeout=30000)
+            if password:
+                for label in ("Pelabuhan muat", "Pelabuhan bongkar"):
+                    page.get_by_role("button", name=label, exact=True).click()
+                    search = page.get_by_placeholder("Cari pelabuhan atau negara")
+                    search.fill("Test Reference Port")
+                    port = page.get_by_role("option", name="Test Reference Port, Indonesia · Rute belum tersedia")
+                    expect(port).to_be_visible()
+                    expect(port).to_be_disabled()
+                    search.press("Escape")
+                expect(page.get_by_role("radio", name="Dry Bulk", exact=True)).to_be_checked()
+                page.get_by_role("radio", name="Breakbulk", exact=True).click()
+                expect(page.get_by_role("radio", name="Breakbulk", exact=True)).to_be_checked()
+                page.reload()
+                expect(page.get_by_role("radio", name="Breakbulk", exact=True)).to_be_checked()
+                page.get_by_role("button", name="Komoditas", exact=True).click()
+                search = page.get_by_placeholder("Cari komoditas")
+                search.fill("Test Steel Coils")
+                commodity = page.get_by_role("option", name="Test Steel Coils")
+                expect(commodity).to_be_visible()
+                expect(commodity).to_be_enabled()
+                search.press("Escape")
+                page.get_by_role("radio", name="Liquid Bulk", exact=True).click()
+                expect(page.get_by_role("radio", name="Liquid Bulk", exact=True)).to_be_checked()
+                page.get_by_role("button", name="Komoditas", exact=True).click()
+                expect(page.get_by_role("option", name="Amonia")).to_be_visible()
+                expect(page.get_by_role("option", name="Test Steel Coils")).to_have_count(0)
+                page.get_by_placeholder("Cari komoditas").press("Escape")
+                page.get_by_role("radio", name="Dry Bulk", exact=True).click()
+                expect(page.get_by_role("radio", name="Dry Bulk", exact=True)).to_be_checked()
+                page.get_by_role("button", name="Komoditas", exact=True).click()
+                expect(page.get_by_role("option", name="Urea granular")).to_be_visible()
+                expect(page.get_by_role("option", name="Amonia")).to_have_count(0)
+                page.get_by_placeholder("Cari komoditas").press("Escape")
+                expect(page.get_by_label("Stowage factor (m³/MT)")).to_have_value("1,315")
+                page.get_by_role("link", name="Katalog", exact=True).click()
+                expect(page).to_have_url(base_url + "/katalog")
+                page.get_by_label("Password katalog").fill("wrong")
+                page.get_by_role("button", name="Buka katalog", exact=True).click()
+                expect(page.get_by_role("alert")).to_have_text("Password katalog salah.")
+                page.get_by_label("Password katalog").fill(password)
+                page.get_by_role("button", name="Buka katalog", exact=True).click()
+                catalog = page.get_by_role("region", name="Katalog internal")
+                catalog.get_by_role("textbox", name="Cari katalog").fill("Bontang")
+                expect(catalog.get_by_text("Bontang", exact=True)).to_be_visible()
+                catalog.get_by_role("button", name="Komoditas").click()
+                catalog.get_by_role("textbox", name="Cari katalog").fill("Amonia")
+                expect(catalog.get_by_text("Amonia", exact=True)).to_be_visible()
+                page.reload()
+                expect(catalog).to_be_visible()
+                page.get_by_role("button", name="Kunci katalog", exact=True).click()
+                expect(page.get_by_label("Password katalog")).to_be_visible()
+                expect(catalog).to_have_count(0)
+                page.get_by_role("link", name="Freight Desk", exact=True).click()
+                expect(calculate).to_be_enabled(timeout=30000)
             history = page.get_by_role("complementary", name="Riwayat kasus")
             expect(history.get_by_text("Draf", exact=True)).to_be_visible()
             expect(page.get_by_text("FreightX · HS7TC", exact=False)).to_be_visible()
@@ -422,10 +507,9 @@ with (
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
             ammonia_page = browser.new_page(viewport={"width": 1280, "height": 960})
             ammonia_page.on("pageerror", lambda error: errors.append(str(error)))
-            ammonia_page.goto(base_url)
-            choose = ammonia_page.get_by_role("combobox", name="Komoditas")
-            choose.press("Space")
-            ammonia_page.get_by_role("option", name="Amonia", exact=True).click()
+            open_page(ammonia_page)
+            ammonia_page.get_by_role("radio", name="Liquid Bulk", exact=True).click()
+            expect(ammonia_page.get_by_role("radio", name="Liquid Bulk", exact=True)).to_be_checked()
             ammonia_cargo = ammonia_page.get_by_label("Muatan nominal (MT)", exact=True)
             expect(ammonia_cargo).to_have_value("3.000")
             expect(ammonia_cargo).to_have_attribute("aria-required", "true")
@@ -521,10 +605,10 @@ with (
             gas_vessel.press("Space")
             expect(ammonia_page.get_by_role("option", name="SR · Tidak memenuhi kapasitas", exact=True)).to_be_disabled()
             ammonia_page.keyboard.press("Escape")
-            choose.press("Space")
-            ammonia_page.get_by_role("option", name="Urea granular", exact=True).click()
+            ammonia_page.get_by_role("radio", name="Dry Bulk", exact=True).click()
+            expect(ammonia_page.get_by_role("radio", name="Dry Bulk", exact=True)).to_be_checked()
             expect(stowage).to_be_enabled()
-            expect(stowage).to_have_value("1,31")
+            expect(stowage).to_have_value("1,315")
 
             older_gas = ammonia_result.value.json()["case"]
             older_gas["cargo_mt"] = "5000"
@@ -557,7 +641,7 @@ with (
 
             legacy_page = browser.new_page()
             legacy_page.on("pageerror", lambda error: errors.append(str(error)))
-            legacy_page.goto(base_url)
+            open_page(legacy_page)
             legacy_calculate = legacy_page.get_by_role("button", name="Hitung Freight", exact=True)
             expect(legacy_calculate).to_be_enabled(timeout=30000)
             with legacy_page.expect_response("**/api/v1/cases/import"):
@@ -585,7 +669,7 @@ with (
 
             domestic_page = browser.new_page()
             domestic_page.on("pageerror", lambda error: errors.append(str(error)))
-            domestic_page.goto(base_url)
+            open_page(domestic_page)
             for side, city in (("muat", "Surabaya"), ("bongkar", "Makassar")):
                 domestic_page.get_by_role("button", name=f"Pelabuhan {side}", exact=True).click()
                 domestic_page.get_by_placeholder("Cari pelabuhan atau negara").fill(city)
@@ -596,7 +680,7 @@ with (
             expect(domestic_page.get_by_label("Jarak laut (NM)", exact=True)).to_have_value("442")
             forward_page = browser.new_page(viewport={"width": 1280, "height": 960})
             forward_page.on("pageerror", lambda error: errors.append(str(error)))
-            forward_page.goto(base_url)
+            open_page(forward_page)
             calculate_forward = forward_page.get_by_role("button", name="Hitung Freight", exact=True)
             expect(calculate_forward).to_be_enabled(timeout=30000)
             calculate_forward.click()

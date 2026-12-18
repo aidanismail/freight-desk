@@ -37,14 +37,14 @@ export function SpreadMatrix({ caseData, catalog, family }: { caseData: Case; ca
       .catch(error => { if (current) setMessage(error.message); }), 300);
     return () => { current = false; window.clearTimeout(timer); };
   }, [opened, caseData, origins, destinations, family, basis, overrides]);
-  const options = portOptions([...catalog.ports, casePort(caseData, 'load'), casePort(caseData, 'discharge')]);
+  const ports = portOptions(catalog, [casePort(caseData, 'load'), casePort(caseData, 'discharge')]);
   return <section className="workspace-section"><details onToggle={event => setOpened(event.currentTarget.open)}><summary>Spread Matrix</summary>
     <p className="mb-4 text-sm text-freight-muted">{gas
       ? "Isi transfer dan DA untuk tiap terminal tambahan. Selisih hanya tersedia untuk sel dengan pemeriksaan lengkap."
       : "Pelabuhan tambahan memakai kapasitas harian, biaya, dan laytime terms dari kasus ini. Isi batas draft tiap pelabuhan jika tersedia."}</p>
     <div className="mb-3 grid grid-cols-1 gap-3.5 min-[681px]:grid-cols-2">
-      <PortPicker label="Pelabuhan muat" options={options} values={origins} update={setOrigins} />
-      <PortPicker label="Pelabuhan bongkar" options={options} values={destinations} update={setDestinations} />
+      <PortPicker label="Pelabuhan muat" {...ports} values={origins} update={setOrigins} />
+      <PortPicker label="Pelabuhan bongkar" {...ports} values={destinations} update={setDestinations} />
     </div>
     <div className="form-grid mb-3 grid grid-cols-1 gap-3.5 min-[681px]:grid-cols-2 [&>*]:min-w-0">
       <Select label="Skenario muatan" options={{ minimum: 'Minimum', nominal: 'Nominal', maximum: 'Maksimum' }} value={basis} change={setBasis} />

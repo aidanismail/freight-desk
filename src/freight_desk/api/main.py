@@ -4,16 +4,18 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation, ROUND_FLOOR
 from functools import lru_cache
+from os import environ
 from pathlib import Path
 from re import fullmatch
 from threading import Lock
 from typing import Literal
 from zoneinfo import ZoneInfo
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from freight_desk.api.catalog_access import catalog_access
 
 from freight_desk.application.freight_desk import (
     apply_gas_hire_estimates, apply_hire_benchmark, case_name, change_case_port, clear_stale_draft_limits, default_case, evaluate, export_case,
@@ -26,9 +28,11 @@ from freight_desk.calculations.capacity import draft_capacity_scope
 from freight_desk.calculations.forward_hire import FORWARD_HORIZON_MONTHS, forward_hire, laycan_date
 from freight_desk.calculations.freight_desk import calculate, forward_freight_curve, quantities, screen_vessel
 from freight_desk.calculations.port_time import working_windows
+from freight_desk.catalogs.records import Dataset
+from freight_desk.catalogs.storage import CatalogUnavailable, PostgresCatalog
 from freight_desk.models.freight_desk import (
     AMMONIA, AMMONIA_VOYAGE_SCOPE, CAPACITY_POLICY, COMMODITIES, DRY_VESSELS, FORMULA, FULL_TOLERANCE_SELECTION, GAS_FORMULA, TERMS, VESSEL_CLASSES,
-    is_current_gas, supports_full_tolerance_selection, terms_label, vessel_families,
+    is_current_gas, supports_full_tolerance_selection, terms_label, valid_case_commodity, vessel_families,
 )
 from freight_desk.reporting.commercial_brief import commercial_brief
 from freight_desk.reporting.formatting import input_message
@@ -162,7 +166,7 @@ class MatrixRequest(CaseRequest):
     port_overrides: list[tuple[str, str, str, dict]] = Field(default_factory=list, max_length=50)
 
 
-def editable_case(request, root=ROOT):
+def editable_case(request, root=ROOT, *, catalogs=None):
     case = deepcopy(request.case)
     case.pop("risk_assessment", None)
     for path, value in request.edits.items():
@@ -208,7 +212,7 @@ def editable_case(request, root=ROOT):
                     override(case, cargo_path, None)
             override(case, path, value, force=path.endswith(".hire_usd_day"))
     if "commodity" in request.edits:
-        set_commodity(case, request.edits["commodity"], root)
+        set_commodity(case, request.edits["commodity"], root, catalogs=catalogs)
     if "laycan_on" in request.edits:
         laycan_date(case)
         case.setdefault("ffa_market", {"valuation_on": datetime.now(ZoneInfo("Asia/Jakarta")).date().isoformat()})
@@ -355,12 +359,12 @@ def sync_forward_market(case, snapshots, checked_at):
     case["ffa_market"] = market
 
 
-def refresh_case_market(case, root):
+def refresh_case_market(case, root, *, verify_vessel_catalog=True):
     checked_at = datetime.now(timezone.utc)
     with ThreadPoolExecutor(max_workers=5) as pool:
         market = pool.submit(fearnpulse_snapshot, root)
         dry = case["commodity"] != AMMONIA
-        baltic = pool.submit(baltic_status) if dry else None
+        baltic = pool.submit(baltic_status) if dry and verify_vessel_catalog else None
         hire = pool.submit(refresh_report, root) if dry else None
         ffa = pool.submit(refresh_ifchor, root, checked_at) if dry else None
         braemar = pool.submit(fetch_braemar, checked_at) if dry else None
@@ -378,15 +382,36 @@ def refresh_case_market(case, root):
                 apply_hire_benchmark(case, spot_hire, preserve_replay=True)
             sync_forward_market(case, {"freightx": (spot_hire or {}).get("ffa_curve"), "ifchor": ffa.result(),
                                        "braemar": braemar.result()}, checked_at)
-            case["profile_source"]["live_verification"] = baltic.result()
+            if baltic is not None:
+                case["profile_source"]["live_verification"] = baltic.result()
         else:
             apply_gas_hire_estimates(case, root)
     return normalize_inputs(case), fallback
 
 
-def create_app(root=ROOT):
-    app = FastAPI(title="Freight Desk")
-    port_list = port_catalog(root)
+def create_app(root=ROOT, *, database_url=None, catalog_password=None):
+    catalogs = PostgresCatalog(database_url) if database_url else None
+    app = FastAPI(title="Freight Desk", openapi_url=None if catalogs else "/openapi.json")
+    api = APIRouter(prefix="/api/v1")
+    access, require_catalog = catalog_access(catalog_password if catalogs else None)
+    app.include_router(access)
+
+    def read_ports():
+        snapshot = catalogs.routing_snapshot() if catalogs is not None else None
+        return port_catalog(root, snapshot=snapshot), snapshot
+
+    @app.exception_handler(CatalogUnavailable)
+    def catalog_unavailable(_request, _error):
+        return JSONResponse(status_code=503, content={"detail": "Katalog internal tidak tersedia."},
+                            headers={"Cache-Control": "no-store"})
+
+    if catalogs is not None:
+        @app.middleware("http")
+        async def prevent_cache(request: Request, call_next):
+            response = await call_next(request)
+            if request.url.path.startswith("/api/v1/"):
+                response.headers["Cache-Control"] = "no-store"
+            return response
 
     @app.exception_handler(ValueError)
     @app.exception_handler(KeyError)
@@ -399,31 +424,50 @@ def create_app(root=ROOT):
     def health():
         return {"status": "ok"}
 
-    @app.get("/api/v1/catalog")
+    @app.get("/api/v1/readiness")
+    def readiness():
+        if catalogs is not None:
+            catalogs.check_ready()
+        return {"status": "ok", "catalog": "postgresql" if catalogs else "files"}
+
+    @api.get("/catalog/{dataset}", dependencies=[Depends(require_catalog)])
+    def search_catalog(dataset: Dataset, q: str = Query(default="", max_length=120),
+                       limit: int = Query(default=25, ge=1, le=50), offset: int = Query(default=0, ge=0)):
+        if catalogs is None:
+            raise HTTPException(404)
+        return serializable(catalogs.search(dataset, q.strip(), limit, offset))
+
+    @api.get("/catalog")
     def catalog(response: Response):
         response.headers["Cache-Control"] = "no-store"
-        return {"ports": port_list, "commodities": COMMODITIES,
+        choices = catalogs.estimator_choices() if catalogs is not None else {
+            "ports": port_catalog(root), "commodities": COMMODITIES,
+            "commodity_kinds": {code: "liquid_bulk" if code == AMMONIA else "dry_bulk" for code in COMMODITIES},
+            "reference_choices": {"ports": []},
+        }
+        return {**choices,
                 "vessel_options": {commodity: vessel_families({"commodity": commodity,
                                    "formula_version": GAS_FORMULA if commodity == AMMONIA else FORMULA})
-                                   for commodity in COMMODITIES},
+                                   for commodity in choices["commodities"]},
                 "terms": {code: {"label": terms_label(code)} for code in TERMS},
                 "work_windows": {code: {str(i): working_windows(code, i) for i in range(7)} for code in TERMS}}
 
-    @app.get("/api/v1/cases/default")
+    @api.get("/cases/default")
     def new_case(response: Response):
         response.headers["Cache-Control"] = "no-store"
         empty_snapshot = {"tc_rates": {}, "bunkers": {}, "fetched_at": None}
-        case, fallback = refresh_case_market(default_case(root, empty_snapshot, {}), root)
+        case = default_case(root, empty_snapshot, {}, catalogs=catalogs)
+        case, fallback = refresh_case_market(case, root, verify_vessel_catalog=catalogs is None)
         return {"case": serializable(case), "market_fallback": fallback}
 
-    @app.post("/api/v1/cases/refresh-market")
+    @api.post("/cases/refresh-market")
     def refresh_market(payload: MarketRefreshRequest, response: Response):
         response.headers["Cache-Control"] = "no-store"
-        case = editable_case(payload, root)
+        case = editable_case(payload, root, catalogs=catalogs)
         prices = applied_market_prices(normalize_inputs(deepcopy(case)))
         if payload.fill_ammonia_defaults:
-            fill_ammonia_planning_defaults(case, root)
-        case, fallback = refresh_case_market(case, root)
+            fill_ammonia_planning_defaults(case, root, catalogs=catalogs)
+        case, fallback = refresh_case_market(case, root, verify_vessel_catalog=catalogs is None)
         prices_changed = prices != applied_market_prices(case)
         forward = {family: forward_hire(case, family) for family in case["profiles"]}
         family = payload.brief_vessel_class
@@ -434,28 +478,30 @@ def create_app(root=ROOT):
                 "prices_changed": prices_changed, "forward": serializable(forward),
                 "market": serializable(market_context(case))}
 
-    @app.post("/api/v1/cases/commodity")
+    @api.post("/cases/commodity")
     def change_commodity(payload: CaseRequest):
-        case = editable_case(payload, root)
+        case = editable_case(payload, root, catalogs=catalogs)
         if case["commodity"] != AMMONIA:
             apply_hire_benchmark(case, latest_report(root))
         return {"case": serializable(case)}
 
-    @app.post("/api/v1/cases/upgrade-ammonia")
+    @api.post("/cases/upgrade-ammonia")
     def upgrade_ammonia(payload: CaseRequest):
-        return {"case": serializable(fork_current_gas(editable_case(payload, root), root))}
+        case = editable_case(payload, root, catalogs=catalogs)
+        return {"case": serializable(fork_current_gas(case, root, catalogs=catalogs))}
 
-    @app.post("/api/v1/cases/route")
+    @api.post("/cases/route")
     def change_route(payload: RouteRequest):
-        case = editable_case(payload, root)
+        case = editable_case(payload, root, catalogs=catalogs)
+        ports, snapshot = read_ports()
         changed = False
         for side, chosen in (("load", payload.load), ("discharge", payload.discharge)):
-            if chosen not in port_list:
+            if chosen not in ports:
                 raise ValueError("Pelabuhan tidak ditemukan dalam katalog.")
-            changed = change_case_port(case, side, chosen, root=root) or changed
+            changed = change_case_port(case, side, chosen, root=root, catalogs=catalogs) or changed
         if changed:
             case.pop("vessel_choice", None)
-            update_route(case, root)
+            update_route(case, root, snapshot=snapshot)
             if case["commodity"] != AMMONIA:
                 snapshot = latest_report(root)
                 saved = case.get("hire_snapshot")
@@ -466,18 +512,18 @@ def create_app(root=ROOT):
             normalize_inputs(case)
         return {"case": serializable(case)}
 
-    @app.post("/api/v1/evaluate")
+    @api.post("/evaluate")
     def run(payload: EvaluationRequest):
-        case = editable_case(payload, root)
+        case = editable_case(payload, root, catalogs=catalogs)
         family = payload.vessel_class or case.get("vessel_choice") or "auto"
-        fork = (case["formula_version"] != FORMULA and case["commodity"] in COMMODITIES
+        fork = (case["formula_version"] != FORMULA and valid_case_commodity(case)
                 and case["commodity"] != AMMONIA and family in DRY_VESSELS
                 and (payload.use_current_profiles or family == "Ultramax"))
         if fork:
-            case = normalize_inputs(fork_with_current_dry_profiles(case, root))
+            case = normalize_inputs(fork_with_current_dry_profiles(case, root, catalogs=catalogs))
         if (case["commodity"] == AMMONIA and
                 (not is_current_gas(case) or case["gas"].get("voyage_scope") != AMMONIA_VOYAGE_SCOPE)):
-            case = fork_current_gas(case, root, fill_defaults=False)
+            case = fork_current_gas(case, root, fill_defaults=False, catalogs=catalogs)
             fork = True
         if is_current_gas(case):
             gas_density(case)
@@ -512,9 +558,9 @@ def create_app(root=ROOT):
                 "package_format": result["case"]["schema"],
                 "forked": fork}
 
-    @app.post("/api/v1/cases/vessel-screen")
+    @api.post("/cases/vessel-screen")
     def vessel_screen(payload: EvaluationRequest):
-        case = editable_case(payload, root)
+        case = editable_case(payload, root, catalogs=catalogs)
         if payload.use_full_tolerance and supports_full_tolerance_selection(case):
             case["vessel_selection_policy"] = FULL_TOLERANCE_SELECTION
         try:
@@ -529,11 +575,12 @@ def create_app(root=ROOT):
         screened["forward"] = forward_hire(case, screened["vessel_class"])
         return serializable(screened)
 
-    @app.post("/api/v1/matrix")
+    @api.post("/matrix")
     def spread(payload: MatrixRequest):
-        if any(port not in port_list for port in payload.origins + payload.destinations):
+        ports, snapshot = read_ports()
+        if any(port not in ports for port in payload.origins + payload.destinations):
             raise ValueError("Pelabuhan matrix tidak ditemukan dalam katalog.")
-        case = editable_case(payload, root)
+        case = editable_case(payload, root, catalogs=catalogs)
         overrides = {(side, name, country): values for side, name, country, values in payload.port_overrides}
         @lru_cache
         def lookup(market):
@@ -552,7 +599,7 @@ def create_app(root=ROOT):
             normalize_inputs(derived)
 
         cells = matrix(case, payload.origins, payload.destinations, payload.family, root, payload.quantity_basis, overrides,
-                       refresh_bunker=refresh_bunker)
+                       refresh_bunker=refresh_bunker, route_snapshot=snapshot)
         for cell in cells:
             cell.pop("result", None)
             reason = cell.get("error") or cell.get("scenario", {}).get("error")
@@ -560,7 +607,7 @@ def create_app(root=ROOT):
                 cell["error"] = input_message(reason)
         return serializable(cells)
 
-    @app.post("/api/v1/cases/import")
+    @api.post("/cases/import")
     async def open_case(request: Request):
         raw = bytearray()
         async for chunk in request.stream():
@@ -569,18 +616,20 @@ def create_app(root=ROOT):
                 raise HTTPException(413, "Paket kasus terlalu besar.")
         return {"case": serializable(import_case(raw))}
 
-    @app.post("/api/v1/cases/export")
+    @api.post("/cases/export")
     def save_case(payload: CaseRequest):
-        case = import_case(export_case(editable_case(payload, root)))
+        case = import_case(export_case(editable_case(payload, root, catalogs=catalogs)))
         return Response(export_case(case), media_type="application/json",
                         headers={"Content-Disposition": 'attachment; filename="freight-case.json"'})
 
+    app.include_router(api)
     build = root / "frontend/dist"
     if (build / "index.html").is_file():
         app.mount("/assets", StaticFiles(directory=build / "assets"), name="assets")
 
         @app.get("/", include_in_schema=False)
         @app.get("/{case_id}", include_in_schema=False)
+        @app.get("/katalog", include_in_schema=False)
         def index(case_id: str = ""):
             if case_id and not fullmatch(r"fd_[0-9a-f]{32}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", case_id):
                 raise HTTPException(404)
@@ -589,4 +638,7 @@ def create_app(root=ROOT):
     return app
 
 
-app = create_app()
+app = create_app(
+    database_url=environ.get("FREIGHT_DESK_DATABASE_URL"),
+    catalog_password=environ.get("FREIGHT_DESK_CATALOG_PASSWORD"),
+)

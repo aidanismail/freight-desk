@@ -1,4 +1,5 @@
 export type Port = [string, string];
+export type CommodityKind = "dry_bulk" | "liquid_bulk" | "breakbulk";
 export type VesselClass = "Handysize" | "Supramax" | "Ultramax" | "SR" | "Handy SR";
 export type ForwardQuote = {
   usd_day?: string;
@@ -45,10 +46,12 @@ export type Source = {
   scope?: string;
   observed_on?: string;
   description?: string;
+  range_m3_mt?: [string, string];
 };
 export type Case = Fields & {
   case_id: string;
   case_name?: string;
+  commodity_snapshot?: { code: string; name: string; kind: "dry_bulk" | "breakbulk" };
   vessel_choice?: VesselClass;
   ports: Record<
     "load" | "discharge",
@@ -65,6 +68,10 @@ export type Case = Fields & {
 export type Catalog = {
   ports: Port[];
   commodities: Record<string, string>;
+  commodity_kinds: Record<string, CommodityKind>;
+  reference_choices?: {
+    ports: { code: string; name: string; country: string; port_code: string | null }[];
+  };
   vessel_options: Record<string, VesselClass[]>;
   terms: Record<string, { label?: string }>;
   work_windows: Record<string, Record<string, number[][]>>;
@@ -146,30 +153,33 @@ export type Evaluation = {
 
 export type CasePackage = { format: string; sha256: string; case: Case };
 
+export class ApiError extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message);
+  }
+}
+
 export async function request<T>(
   path: string,
   body?: unknown,
   file?: File
 ): Promise<T> {
-  const response = await fetch(
-    `/api/v1${path}`,
-    file
-      ? { method: "POST", body: file }
-      : body === undefined
-        ? (path === "/cases/default" ? { cache: "no-store" } : undefined)
-        : {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(body)
-          }
-  );
+  const headers = new Headers();
+  if (!file && body !== undefined) headers.set("Content-Type", "application/json");
+  const response = await fetch(`/api/v1${path}`, {
+    cache: "no-store",
+    headers,
+    method: file || body !== undefined ? "POST" : "GET",
+    body: file ?? (body !== undefined ? JSON.stringify(body) : undefined),
+  });
   const value = await response.json();
-  if (!response.ok)
-    throw new Error(
+  if (!response.ok) {
+    throw new ApiError(response.status,
       typeof value.detail === "string"
         ? value.detail
         : "Periksa format dan isi input."
     );
+  }
   return value as T;
 }
 
